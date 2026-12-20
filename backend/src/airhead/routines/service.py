@@ -148,9 +148,11 @@ def apply_interval(routine: Routine, resolution: Resolution) -> Routine:
 def next_due(routine: Routine, *, today: date) -> date | None:
     """When the routine is next due, from its last completion and interval.
 
-    ELAPSED: last + interval. CALENDAR: the same month/day next year - so
-    holiday lights done on Nov 28 come due on Nov 28 regardless of interval
-    arithmetic. Feb 29 falls to Feb 28. `today` is only used when there is no
+    ELAPSED: last + interval. CALENDAR: the same month/day, a whole number of
+    years later - so holiday lights done on Nov 28 come due on Nov 28 regardless
+    of interval arithmetic. The number of years is the interval rounded to years
+    (minimum 1): a passport (3650 days) comes due ten years on, not next year.
+    Feb 29 falls to Feb 28 in a common year. `today` is only used when there is no
     last completion at all: an interval with no history is due "now", which is
     the honest answer for something the household says it does but never has.
     """
@@ -159,12 +161,16 @@ def next_due(routine: Routine, *, today: date) -> date | None:
     if routine.last_done_on is None:
         return today
     if routine.anchor is Anchor.CALENDAR:
-        return _anniversary(routine.last_done_on)
+        return _anniversary(routine.last_done_on, years=_whole_years(routine.interval_days))
     return routine.last_done_on + timedelta(days=routine.interval_days)
 
 
-def _anniversary(done: date) -> date:
-    year = done.year + 1
+def _whole_years(interval_days: int) -> int:
+    return max(1, round(interval_days / 365))
+
+
+def _anniversary(done: date, *, years: int = 1) -> date:
+    year = done.year + years
     try:
         return done.replace(year=year)
     except ValueError:  # Feb 29
