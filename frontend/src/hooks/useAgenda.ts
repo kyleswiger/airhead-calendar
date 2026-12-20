@@ -19,6 +19,13 @@ export function clearAgendaCache(realm: Realm): void {
   }
 }
 const REFRESH_MS = 5 * 60_000;
+/**
+ * A load that has not answered by now is treated as failed, so a cold start
+ * shows "Can't reach the calendar / Try again" instead of "Loading…" forever.
+ * Above the agenda Lambda's own timeout, so a slow-but-working API still lands.
+ */
+const LOAD_TIMEOUT_MS = 15_000;
+const TIMEOUT_MESSAGE = "The calendar took too long to answer.";
 
 export type AgendaStatus = "loading" | "ready" | "error";
 
@@ -91,8 +98,18 @@ export function useAgenda(start: string, end: string, realm: Realm): AgendaState
     let cancelled = false;
 
     const run = async () => {
+      // One controller per attempt: the timeout aborts this request only, while
+      // unmounting (the effect's controller) still aborts whatever is in flight.
+      const attempt = new AbortController();
+      const abortAttempt = () => attempt.abort();
+      controller.signal.addEventListener("abort", abortAttempt);
+      let timedOut = false;
+      const deadline = window.setTimeout(() => {
+        timedOut = true;
+        attempt.abort();
+      }, LOAD_TIMEOUT_MS);
       try {
-        const next = await fetchAgenda({ start, end }, controller.signal);
+        const next = await fetchAgenda({ start, end }, attempt.signal);
         if (cancelled) return;
         const now = Date.now();
         hasData.current = true;
@@ -103,10 +120,17 @@ export function useAgenda(start: string, end: string, realm: Realm): AgendaState
         writeCache(realm, next, now);
       } catch (err) {
         if (cancelled || controller.signal.aborted) return;
-        const message = err instanceof Error ? err.message : "Could not reach the calendar";
+        const message = timedOut
+          ? TIMEOUT_MESSAGE
+          : err instanceof Error
+            ? err.message
+            : "Could not reach the calendar";
         setError(message);
         // Keep whatever is on screen; only a data-less failure is an error page.
         setStatus(hasData.current ? "ready" : "error");
+      } finally {
+        window.clearTimeout(deadline);
+        controller.signal.removeEventListener("abort", abortAttempt);
       }
     };
 
