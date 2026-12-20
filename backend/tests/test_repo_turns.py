@@ -295,6 +295,61 @@ class TestPurge:
         assert turns.purge_expired(HOUSEHOLD) == 0
 
 
+class TestAttempts:
+    """The daily-budget counter. Instants are pinned; nothing here reads the wall clock."""
+
+    def test_counts_attempts_since_the_cutoff(self, backend):
+        for minutes in (-90, -30, 0, 15):
+            backend.turns.record_attempt(HOUSEHOLD, at=NOW + timedelta(minutes=minutes))
+        assert backend.turns.count_attempts(HOUSEHOLD, since=NOW - timedelta(hours=2)) == 4
+        assert backend.turns.count_attempts(HOUSEHOLD, since=NOW - timedelta(minutes=45)) == 3
+        # Inclusive at the boundary: an attempt exactly at `since` counts.
+        assert backend.turns.count_attempts(HOUSEHOLD, since=NOW) == 2
+
+    def test_attempts_in_the_same_instant_do_not_collide(self, backend):
+        backend.turns.record_attempt(HOUSEHOLD, at=NOW)
+        backend.turns.record_attempt(HOUSEHOLD, at=NOW)
+        assert backend.turns.count_attempts(HOUSEHOLD, since=NOW) == 2
+
+    def test_households_are_counted_apart(self, backend):
+        backend.turns.record_attempt(HOUSEHOLD, at=NOW)
+        backend.turns.record_attempt(OTHER_HOUSEHOLD, at=NOW)
+        assert backend.turns.count_attempts(HOUSEHOLD, since=NOW) == 1
+
+    def test_attempts_are_not_turns(self, backend):
+        # Attempt rows share the partition; the audit log and the head pointer must
+        # not see them.
+        backend.turns.record_attempt(HOUSEHOLD, at=NOW)
+        backend.turns.put(make_turn("turn_1"))
+        assert [t.turn_id for t in backend.turns.list_recent(HOUSEHOLD)] == ["turn_1"]
+        assert backend.turns.latest(HOUSEHOLD, "cnv_1").turn_id == "turn_1"
+
+    def test_dynamo_counts_across_pages(self, dynamo_resource):
+        turns = DynamoTurnRepo(TEST_TABLE, resource=dynamo_resource, clock=lambda: NOW)
+        for i in range(5):
+            turns.record_attempt(HOUSEHOLD, at=NOW + timedelta(seconds=i))
+        calls: list[dict[str, Any]] = []
+        real_query = turns.table.query
+
+        def paged_query(**kwargs: Any) -> dict[str, Any]:
+            calls.append(kwargs)
+            return real_query(**kwargs, Limit=2)
+
+        turns.table.query = paged_query  # type: ignore[method-assign]
+        assert turns.count_attempts(HOUSEHOLD, since=NOW) == 5
+        assert len(calls) == 3
+
+    def test_dynamo_attempt_rows_expire(self, dynamo_resource):
+        turns = DynamoTurnRepo(TEST_TABLE, resource=dynamo_resource, clock=lambda: NOW)
+        turns.record_attempt(HOUSEHOLD, at=NOW)
+        (item,) = [
+            i
+            for i in dynamo_resource.Table(TEST_TABLE).scan()["Items"]
+            if i["SK"].startswith("ATTEMPT#")
+        ]
+        assert int(item["ttl"]) == int((NOW + timedelta(days=2)).timestamp())
+
+
 class TestProtocol:
     def test_both_backends_satisfy_the_protocol(self, backend):
         assert isinstance(backend.turns, TurnRepo)

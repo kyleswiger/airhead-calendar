@@ -559,6 +559,115 @@ class TestListTurns:
         assert r.status_code == 422
 
 
+class PinnedClock:
+    """Server time for the budget tests. Never the wall clock: a day boundary that
+    depends on when CI happens to run is a test that fails at midnight."""
+
+    def __init__(self, now: datetime) -> None:
+        self.now = now
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+@pytest.fixture
+def budget(harness):
+    # 2026-08-04 23:00 in New York (the household zone) - an hour before local midnight,
+    # and already the 5th in UTC, so a UTC day boundary would get the rollover wrong.
+    clock = PinnedClock(datetime(2026, 8, 5, 3, 0, tzinfo=UTC))
+    conn = connect(":memory:")
+    turns = SqliteTurnRepo(conn, clock=clock)
+    app = harness.client.app
+    app.dependency_overrides[deps.get_turn_repo] = lambda: turns
+    app.dependency_overrides[deps.get_clock] = lambda: clock
+    app.dependency_overrides[deps.get_turn_budget] = lambda: 2
+    yield clock, turns
+    conn.close()
+
+
+class TestTurnBudget:
+    def test_under_budget_runs_the_model(self, harness, budget):
+        assert post(harness, message="one").status_code == 200
+        assert post(harness, message="two").status_code == 200
+        assert len(harness.runner.seen) == 2
+
+    def test_over_budget_is_429_before_the_model(self, harness, budget):
+        post(harness, message="one")
+        post(harness, message="two")
+        r = post(harness, message="three")
+        assert r.status_code == 429
+        assert r.json()["error"]["code"] == "turn_budget_exhausted"
+        # Written for the kitchen screen, which shows it verbatim.
+        assert "tomorrow" in r.json()["error"]["message"]
+        assert len(harness.runner.seen) == 2
+
+    def test_the_cap_is_per_household_not_per_member(self, harness, budget):
+        post(harness, "mem_alex", message="one")
+        post(harness, "mem_sam", message="two")
+        assert post(harness, "mem_riley", message="three").status_code == 429
+
+    def test_a_failed_model_call_still_counts(self, harness, budget):
+        # The tokens were spent whether or not a turn was stored - the case that
+        # matters is a turn that times out mid-loop and never reaches `put`.
+        harness.runner.results.extend([RuntimeError("boom"), RuntimeError("boom")])
+        assert post(harness, message="one").status_code == 502
+        assert post(harness, message="two").status_code == 502
+        assert post(harness, message="three").status_code == 429
+
+    def test_requests_rejected_before_the_model_do_not_count(self, harness, budget):
+        post(harness, message="hi", conversationId="cnv_nope")  # 404
+        post(harness, message="hi", confirm={"callId": "call_x", "approved": True})  # 409
+        assert post(harness, message="one").status_code == 200
+        assert post(harness, message="two").status_code == 200
+
+    def test_rolls_over_at_household_midnight(self, harness, budget):
+        clock, _ = budget
+        post(harness, message="one")
+        post(harness, message="two")
+        clock.now = datetime(2026, 8, 5, 3, 59, tzinfo=UTC)  # 23:59 in New York
+        assert post(harness, message="still today").status_code == 429
+        clock.now = datetime(2026, 8, 5, 4, 0, tzinfo=UTC)  # 00:00 in New York
+        assert post(harness, message="tomorrow").status_code == 200
+
+    def test_zero_switches_the_agent_off(self, harness, budget):
+        harness.client.app.dependency_overrides[deps.get_turn_budget] = lambda: 0
+        assert post(harness, message="one").status_code == 429
+        assert harness.runner.seen == []
+
+
+class TestBudgetSettings:
+    @pytest.fixture(autouse=True)
+    def _fresh_settings(self):
+        deps.get_settings.cache_clear()
+        yield
+        deps.get_settings.cache_clear()
+
+    def test_defaults_need_no_environment(self, monkeypatch):
+        # Prod gets these env vars only after a Terraform apply; the code deploy that
+        # lands first must already be capped.
+        monkeypatch.delenv("AIRHEAD_DEMO_DAILY_TURNS", raising=False)
+        monkeypatch.delenv("AIRHEAD_FAMILY_DAILY_TURNS", raising=False)
+        settings = deps.get_settings()
+        assert settings.demo_daily_turns == deps.DEFAULT_DEMO_DAILY_TURNS
+        assert settings.family_daily_turns == deps.DEFAULT_FAMILY_DAILY_TURNS
+        assert 0 < settings.demo_daily_turns < settings.family_daily_turns
+
+    def test_realm_picks_the_cap(self):
+        assert deps.get_turn_budget(demo=True) == deps.DEFAULT_DEMO_DAILY_TURNS
+        assert deps.get_turn_budget(demo=False) == deps.DEFAULT_FAMILY_DAILY_TURNS
+
+    def test_environment_overrides(self, monkeypatch):
+        monkeypatch.setenv("AIRHEAD_DEMO_DAILY_TURNS", "5")
+        monkeypatch.setenv("AIRHEAD_FAMILY_DAILY_TURNS", "0")
+        assert deps.get_settings().demo_daily_turns == 5
+        assert deps.get_settings().family_daily_turns == 0
+
+    @pytest.mark.parametrize("raw", ["", "lots", "-1", "2.5"])
+    def test_garbage_falls_back_to_the_default(self, monkeypatch, raw):
+        monkeypatch.setenv("AIRHEAD_DEMO_DAILY_TURNS", raw)
+        assert deps.get_settings().demo_daily_turns == deps.DEFAULT_DEMO_DAILY_TURNS
+
+
 class TestNoEagerImports:
     def test_importing_the_api_does_not_pull_in_the_anthropic_sdk(self):
         # Constructing a client at import time would make pytest need a key and a cold
