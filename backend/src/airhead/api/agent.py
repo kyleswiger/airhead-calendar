@@ -44,7 +44,7 @@ from airhead.api.deps import (
     Turns,
     Tz,
 )
-from airhead.api.errors import Conflict, NotFound, UpstreamError
+from airhead.api.errors import Conflict, Forbidden, NotFound, UpstreamError
 from airhead.api.schemas import (
     PendingConfirmationOut,
     ToolActionOut,
@@ -261,8 +261,15 @@ def list_turns(
     actor: Actor,
     turns: Turns,
     household_id: HouseholdId,
+    demo: DemoRealm,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
 ) -> TurnsResponse:
+    # On the public demo every visitor can pick any seeded adult, so "adults see the
+    # household's transcripts" would mean every visitor reads every other visitor's
+    # typed messages. The display never lists turns, so the demo simply has no listing;
+    # a family household (signed in, one real family) keeps the audit view.
+    if demo:
+        raise Forbidden("Conversation history is not available on the public demo.")
     # The same visibility rule as everywhere else, applied to transcripts: an adult's
     # reply can quote an adults-only event that the query layer would never have shown
     # a minor directly, so a minor sees only their own turns.

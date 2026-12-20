@@ -515,6 +515,12 @@ def agent_log():
 
 
 class TestListTurns:
+    """The audit view, as a signed-in family household sees it."""
+
+    @pytest.fixture(autouse=True)
+    def _family_realm(self, harness):
+        harness.client.app.dependency_overrides[deps.is_demo_realm] = lambda: False
+
     def _seed(self, harness):
         post(harness, "mem_alex", message="alex one")
         post(harness, "mem_riley", message="riley one")
@@ -557,6 +563,20 @@ class TestListTurns:
     def test_limit_is_bounded(self, harness):
         r = harness.client.get("/api/agent/turns?limit=5000", headers=as_member("mem_alex"))
         assert r.status_code == 422
+
+
+class TestListTurnsOnTheDemo:
+    def test_demo_listing_is_forbidden_even_for_an_adult(self, harness):
+        # Any visitor can act as a seeded adult; listing would hand them every other
+        # visitor's typed messages.
+        post(harness, "mem_sam", message="another visitor's message")
+        r = harness.client.get("/api/agent/turns", headers=as_member("mem_alex"))
+        assert r.status_code == 403
+        assert r.json()["error"]["code"] == "forbidden"
+        assert "another visitor" not in r.text
+
+    def test_demo_listing_still_needs_a_member(self, harness):
+        assert harness.client.get("/api/agent/turns").status_code == 401
 
 
 class PinnedClock:
