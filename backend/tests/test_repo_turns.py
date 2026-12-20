@@ -45,12 +45,12 @@ class Backend:
 def backend(request: pytest.FixtureRequest):
     if request.param == "sqlite":
         conn = connect(":memory:")
-        yield Backend(turns=SqliteTurnRepo(conn), name="sqlite", raw=conn)
+        yield Backend(turns=SqliteTurnRepo(conn, clock=lambda: NOW), name="sqlite", raw=conn)
         conn.close()
     else:
         resource = request.getfixturevalue("dynamo_resource")
         yield Backend(
-            turns=DynamoTurnRepo(TEST_TABLE, resource=resource),
+            turns=DynamoTurnRepo(TEST_TABLE, resource=resource, clock=lambda: NOW),
             name="dynamo",
             raw=resource.Table(TEST_TABLE),
         )
@@ -269,13 +269,13 @@ class TestTtl:
 
     def test_expired_turns_are_not_returned(self, backend):
         # DynamoDB's sweep runs up to 48h late, so both backends filter on read.
-        stale = datetime.now(UTC) - timedelta(days=100)
+        stale = NOW - timedelta(days=100)
         backend.turns.put(make_turn("turn_old", created_at=stale))
         assert backend.turns.latest(HOUSEHOLD, "cnv_1") is None
         assert backend.turns.list_recent(HOUSEHOLD) == []
 
     def test_live_turns_are_returned(self, backend):
-        backend.turns.put(make_turn("turn_new", created_at=datetime.now(UTC)))
+        backend.turns.put(make_turn("turn_new", created_at=NOW))
         assert backend.turns.latest(HOUSEHOLD, "cnv_1").turn_id == "turn_new"
 
 
