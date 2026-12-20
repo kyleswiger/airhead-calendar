@@ -13,6 +13,8 @@ interface SessionControlsProps {
 }
 
 const CONFIRM_MS = 4000;
+/** Shown when the roster never loaded: never a raw id like "mem_alex". */
+const UNKNOWN_ACTOR = "You";
 
 /**
  * Who is acting (tap to hand the screen to the next person) and the way out.
@@ -30,6 +32,13 @@ export function SessionControls({ members, actorId, onActorChange, exitLabel, on
   }, [arming]);
 
   const actor = members.find((m) => m.memberId === actorId);
+  // A failed refresh empties the roster; keep the name the screen already showed.
+  const [lastName, setLastName] = useState<string | null>(null);
+  const currentName = actor?.displayName;
+  useEffect(() => {
+    if (currentName !== undefined) setLastName(currentName);
+  }, [currentName]);
+  const label = currentName ?? lastName ?? UNKNOWN_ACTOR;
   const next = () => {
     if (members.length < 2) return;
     const index = members.findIndex((m) => m.memberId === actorId);
@@ -44,9 +53,9 @@ export function SessionControls({ members, actorId, onActorChange, exitLabel, on
         className="session__btn"
         onClick={next}
         disabled={members.length < 2}
-        aria-label={`Acting as ${actor?.displayName ?? actorId}. Tap to switch person.`}
+        aria-label={`Acting as ${label}. Tap to switch person.`}
       >
-        <MemberTag member={actor} fallbackId={actorId} size="small" />
+        <MemberTag member={actor} fallbackId={label} size="small" />
       </button>
       {onExit !== undefined && exitLabel !== undefined ? (
         <button

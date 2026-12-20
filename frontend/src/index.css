@@ -102,6 +102,9 @@ button {
   align-items: baseline;
   gap: 1.25rem;
   flex-wrap: wrap;
+  /* The date is the part that gives way: it wraps internally, the clock never does. */
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .header__weekday {
@@ -132,12 +135,24 @@ button {
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+  /* "8:44 AM" on one line; a shrinking flex item would otherwise break it at the space. */
+  white-space: nowrap;
 }
 
 .header__side {
   display: flex;
   align-items: center;
   gap: 1.5rem;
+  flex: 0 0 auto;
+}
+
+/* Phone widths (v1.5 PWA): with the side unshrinkable, let it drop below the date
+   instead of running off the screen. The kiosk is landscape and never gets here. */
+@media (max-width: 720px) {
+  .header,
+  .header__side {
+    flex-wrap: wrap;
+  }
 }
 
 /* -------------------------------------------------------------- session -- */
@@ -156,6 +171,7 @@ button {
   border: 1px solid var(--line);
   border-radius: 0.75rem;
   background: var(--surface);
+  white-space: nowrap;
 }
 
 .session__btn:disabled {

@@ -25,7 +25,7 @@ from airhead.domain import (
 )
 from airhead.repo.base import AgendaQuery
 from airhead.repo.sqlite import SqliteEventRepo, SqliteRoutineRepo, connect
-from airhead.routines import service
+from airhead.routines import catalog, service
 from airhead.routines.service import UNKNOWN, FutureCompletion, Resolution
 
 TODAY = date(2026, 9, 20)
@@ -235,6 +235,44 @@ class TestNextDue:
             anchor=Anchor.CALENDAR, interval_days=365, last_done_on=date(2028, 2, 29)
         )
         assert service.next_due(routine, today=TODAY) == date(2029, 2, 28)
+
+    @pytest.mark.parametrize(
+        ("key", "years"),
+        [
+            ("drivers_license_renewal", 6),  # 2190 days
+            ("passport_renewal", 10),  # 3650 days
+            ("houseplant_repotting", 2),  # 548 days rounds to 2 years
+        ],
+    )
+    def test_calendar_honours_multi_year_catalog_intervals(self, key, years):
+        # Read from the shipped catalog, so a catalog edit that changes the rounding
+        # shows up here rather than as a renewal silently due a year early.
+        entry = next(e for e in catalog.entries() if e.key == key)
+        assert entry.anchor is Anchor.CALENDAR
+        routine = make_routine(
+            anchor=Anchor.CALENDAR,
+            interval_days=entry.interval_days,
+            last_done_on=date(2026, 6, 15),
+        )
+        assert service.next_due(routine, today=TODAY) == date(2026 + years, 6, 15)
+
+    def test_calendar_multi_year_feb_29_lands_on_a_leap_day_when_there_is_one(self):
+        routine = make_routine(
+            anchor=Anchor.CALENDAR, interval_days=1461, last_done_on=date(2028, 2, 29)
+        )
+        assert service.next_due(routine, today=TODAY) == date(2032, 2, 29)
+
+    def test_calendar_multi_year_feb_29_falls_to_feb_28(self):
+        routine = make_routine(
+            anchor=Anchor.CALENDAR, interval_days=2190, last_done_on=date(2028, 2, 29)
+        )
+        assert service.next_due(routine, today=TODAY) == date(2034, 2, 28)
+
+    def test_calendar_short_interval_is_still_at_least_a_year(self):
+        routine = make_routine(
+            anchor=Anchor.CALENDAR, interval_days=90, last_done_on=date(2025, 11, 28)
+        )
+        assert service.next_due(routine, today=TODAY) == date(2026, 11, 28)
 
 
 class TestStatus:

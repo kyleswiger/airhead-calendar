@@ -16,6 +16,10 @@ trusted to do for itself:
    be answered by a member who was not the one asked. The answer itself is the
    `approved` boolean and the `callId` match — never the prose alongside them.
 
+And one it owns on the household's behalf: *the budget*. Every model call is admitted
+by `airhead.api.budget` first, so an unauthenticated demo visitor cannot run up an
+unbounded Bedrock bill.
+
 Logging follows PRD §13: turn ids, tool names and counts, never the user's message,
 the reply, or a tool's detail string. Those carry event titles, which are household PII.
 """
@@ -24,13 +28,23 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 
-from airhead.api.deps import Actor, AgentRuntime, HouseholdId, Runner, Turns, Tz
-from airhead.api.errors import Conflict, NotFound, UpstreamError
+from airhead.api import budget
+from airhead.api.deps import (
+    Actor,
+    AgentRuntime,
+    Clock,
+    DemoRealm,
+    HouseholdId,
+    Runner,
+    TurnBudget,
+    Turns,
+    Tz,
+)
+from airhead.api.errors import Conflict, Forbidden, NotFound, UpstreamError
 from airhead.api.schemas import (
     PendingConfirmationOut,
     ToolActionOut,
@@ -126,6 +140,9 @@ def agent_turn(
     agent_deps: AgentRuntime,
     household_id: HouseholdId,
     tz: Tz,
+    turn_budget: TurnBudget,
+    demo: DemoRealm,
+    clock: Clock,
 ) -> TurnResponse:
     previous: AgentTurn | None = None
     if body.conversation_id:
@@ -165,6 +182,12 @@ def agent_turn(
             args=dict(pending.args),
         )
 
+    # Whose wall clock "3pm" means. The household's configured zone wins: the client's
+    # is only the browser's guess - a kiosk whose OS clock is UTC, or a demo visitor in
+    # another state - and the agenda on screen is already drawn in the household zone.
+    # The client value is a fallback for a deployment with no zone configured.
+    zone = tz or body.tz or "UTC"
+
     request = runner.TurnRequest(
         household_id=household_id,
         actor=actor,
@@ -172,11 +195,15 @@ def agent_turn(
         # The client clock reaches the model as a user-turn fact. It must not go near
         # the system prompt: a timestamp in the cached prefix means the cache never
         # hits, silently, and nothing errors to say so.
-        now=body.now or datetime.now(UTC),
-        tz=body.tz or tz,
+        now=body.now or clock(),
+        tz=zone,
         history=list(previous.history) if previous is not None else [],
         confirm=confirmation,
     )
+
+    # Last thing before the model: a request rejected above (unknown conversation,
+    # stale gate) never reached Bedrock and so does not spend the household's budget.
+    budget.spend_turn(turns, household_id, limit=turn_budget, now=clock(), tz=zone, demo=demo)
 
     try:
         result = runner.run_turn(request, deps=agent_deps)
@@ -200,7 +227,7 @@ def agent_turn(
         actor_member_id=actor.member_id,
         # Server time, not the client's: an audit record whose ordering a client can
         # choose is not an audit record.
-        created_at=datetime.now(UTC),
+        created_at=clock(),
         message=body.message,
         reply=result.reply,
         actions=[
@@ -240,8 +267,15 @@ def list_turns(
     actor: Actor,
     turns: Turns,
     household_id: HouseholdId,
+    demo: DemoRealm,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
 ) -> TurnsResponse:
+    # On the public demo every visitor can pick any seeded adult, so "adults see the
+    # household's transcripts" would mean every visitor reads every other visitor's
+    # typed messages. The display never lists turns, so the demo simply has no listing;
+    # a family household (signed in, one real family) keeps the audit view.
+    if demo:
+        raise Forbidden("Conversation history is not available on the public demo.")
     # The same visibility rule as everywhere else, applied to transcripts: an adult's
     # reply can quote an adults-only event that the query layer would never have shown
     # a minor directly, so a minor sees only their own turns.

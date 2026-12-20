@@ -26,6 +26,7 @@ _STATUS_CODES: dict[int, str] = {
     405: "method_not_allowed",
     409: "conflict",
     422: "validation_error",
+    429: "rate_limited",
     502: "upstream_error",
 }
 
@@ -64,6 +65,16 @@ class NotFound(ApiError):
 class Conflict(ApiError):
     status_code = 409
     code = "conflict"
+
+
+class TooManyRequests(ApiError):
+    """A budget we enforce ourselves - today, the agent's daily turn cap.
+
+    The message is written for the kitchen screen: the display shows it verbatim.
+    """
+
+    status_code = 429
+    code = "rate_limited"
 
 
 class UpstreamError(ApiError):

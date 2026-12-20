@@ -15,6 +15,10 @@ as a 502. So blocks are converted to their wire dicts here, on the way in.
 conversation that was already poisoned must degrade to "the model forgot" rather
 than "the API is down".
 
+`compact_history` bounds it. History is re-sent in full on every turn and stored as
+one DynamoDB attribute, so without a cap a long conversation costs more on every
+turn and finally fails the 400 KB item limit - after the model has been paid for.
+
 This module is deliberately dependency-free — both `agent.runner` (which
 produces history) and `repo.turns` (which stores it) import it.
 """
@@ -22,10 +26,14 @@ produces history) and `repo.turns` (which stores it) import it.
 from __future__ import annotations
 
 import dataclasses
+import json
 import logging
 from typing import Any
 
 __all__ = [
+    "MAX_HISTORY_CHARS",
+    "MAX_HISTORY_TURNS",
+    "compact_history",
     "sanitize_history",
     "to_wire_content",
     "to_wire_message",
@@ -34,6 +42,19 @@ __all__ = [
 log = logging.getLogger("airhead.history")
 
 ROLES = frozenset({"user", "assistant", "system"})
+
+# How many past exchanges (a person's message and everything the agent did about it)
+# the model sees and the store keeps. A kitchen conversation is "add soccer thursday"
+# then "no, make it 5" - ten exchanges is far more memory than that needs, and it
+# keeps the re-sent context, and so the per-turn cost, flat.
+MAX_HISTORY_TURNS = 10
+# A second, size-based cap for the exchanges that are individually huge (a month of
+# agenda JSON in a tool result). DynamoDB's item limit is 400 KB for the whole turn
+# row; this leaves half of it for everything else. JSON is ASCII-escaped, so
+# characters are bytes.
+MAX_HISTORY_CHARS = 200_000
+
+_THINKING_BLOCKS = frozenset({"thinking", "redacted_thinking"})
 
 # Every wire field of every block type this agent can produce or replay. Only used
 # by the last-resort path below, for a block object that is neither a pydantic model
@@ -119,6 +140,92 @@ def _plain(value: Any) -> Any:
     if isinstance(value, list | tuple):
         return [_plain(item) for item in value]
     return _block(value)
+
+
+# --- bounding -----------------------------------------------------------------
+
+
+def compact_history(
+    history: Any,
+    *,
+    max_turns: int = MAX_HISTORY_TURNS,
+    max_chars: int = MAX_HISTORY_CHARS,
+) -> list[dict[str, Any]]:
+    """The last `max_turns` exchanges, no larger than `max_chars`, without thinking.
+
+    Cuts only at an exchange boundary - a user message with no `tool_result` in it - so
+    every `tool_use` keeps its `tool_result` and the result still opens with a user
+    message: a valid Messages sequence. If even the newest exchange alone is over
+    `max_chars` the history is dropped whole; the model forgetting is better than a
+    turn row that cannot be written. (A pending confirmation does not depend on this:
+    the gated call's arguments are stored on the turn itself.)
+
+    Thinking blocks are removed from every assistant message except one the model is
+    still in the middle of (followed only by tool results), where the API requires
+    them. Models that check earlier thinking against the conversation reject thinking
+    that follows a cut, and on today's model the API drops past-turn thinking anyway.
+    """
+    messages = [to_wire_message(m) for m in (history or [])]
+    starts = [i for i, m in enumerate(messages) if _is_exchange_start(m)]
+    if len(starts) > max_turns:
+        cut = starts[-max_turns]
+        messages = messages[cut:]
+        starts = [i - cut for i in starts[-max_turns:]]
+
+    messages = _strip_thinking(messages)
+
+    sizes = [len(json.dumps(m, default=str)) for m in messages]
+    total = sum(sizes) + 2
+    while total > max_chars and len(starts) > 1:
+        cut = starts[1]
+        total -= sum(sizes[:cut])
+        messages, sizes = messages[cut:], sizes[cut:]
+        starts = [i - cut for i in starts[1:]]
+    if total > max_chars:
+        log.warning("turn_history_over_size", extra={"chars": total})
+        return []
+    return messages
+
+
+def _is_exchange_start(message: dict[str, Any]) -> bool:
+    if message.get("role") != "user":
+        return False
+    content = message.get("content")
+    if isinstance(content, str):
+        return True
+    return isinstance(content, list) and not any(
+        isinstance(b, dict) and b.get("type") == "tool_result" for b in content
+    )
+
+
+def _is_tool_results(message: dict[str, Any]) -> bool:
+    content = message.get("content")
+    return (
+        message.get("role") == "user"
+        and isinstance(content, list)
+        and bool(content)
+        and all(isinstance(b, dict) and b.get("type") == "tool_result" for b in content)
+    )
+
+
+def _strip_thinking(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    keep = None
+    if len(messages) >= 2 and _is_tool_results(messages[-1]):
+        keep = len(messages) - 2  # the assistant turn those results answer
+    out: list[dict[str, Any]] = []
+    for i, message in enumerate(messages):
+        content = message.get("content")
+        if i == keep or message.get("role") != "assistant" or not isinstance(content, list):
+            out.append(message)
+            continue
+        kept = [
+            b for b in content if not (isinstance(b, dict) and b.get("type") in _THINKING_BLOCKS)
+        ]
+        if kept:
+            out.append({**message, "content": kept})
+        # An assistant message that was nothing but thinking is dropped: it says
+        # nothing, and an empty content list is a 400.
+    return out
 
 
 # --- reading ------------------------------------------------------------------
