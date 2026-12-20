@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1](https://github.com/kyleswiger/airhead-calendar/compare/v1.2.0...v1.2.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **agent:** daily turn cap, no demo transcript listing, routine and timezone fixes, kiosk polish ([#37](https://github.com/kyleswiger/airhead-calendar/issues/37)) ([d3473d0](https://github.com/kyleswiger/airhead-calendar/commit/d3473d0b735e3e007920d5ed3112d36657a04979))
+* **tests:** pin turn-repo tests to a fixed clock ([#35](https://github.com/kyleswiger/airhead-calendar/issues/35)) ([aa64dd0](https://github.com/kyleswiger/airhead-calendar/commit/aa64dd0a4fd6d1d06298997d28a48ecc396e6cac))
+
 ## [1.2.0](https://github.com/kyleswiger/airhead-calendar/compare/v1.1.0...v1.2.0) (2026-11-10)
 
 
