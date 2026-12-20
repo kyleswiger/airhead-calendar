@@ -2,6 +2,7 @@
 
     PK = HH#<hh>   SK = TURN#<createdAt>#<turnId>    the audit record
                    SK = CONV#<conversationId>        pointer -> the head turn's SK
+                   SK = ATTEMPT#<startedAt>#<id>     a model call about to start (budget)
 
 `<createdAt>` is `airhead.repo.encode_instant`, so the sort key is fixed width and a
 descending query is genuinely "newest first" — the microsecond padding is what keeps
@@ -17,6 +18,12 @@ failure mode is a table that quietly never expires anything. Both backends compu
 the same way, and both filter expired rows on read: DynamoDB's sweep runs up to 48h
 late, so "expired" has to mean the same thing in the application either way.
 
+*The attempts.* The daily turn budget (`airhead.api.budget`) counts model calls that
+*started*, not turns that were stored. A turn that dies mid-loop - the agent Lambda's
+timeout is under API Gateway's 30s - has already spent the Bedrock tokens but never
+reaches `put`, so counting stored turns would let exactly the most expensive requests
+through uncapped. An attempt is a tiny keys-and-ttl row written just before the call.
+
 Nothing here imports boto3 at module scope — `airhead.api.deps` imports `TurnRepo` for
 its type, and a Pi-only deployment must not pay for an AWS SDK it never calls.
 """
@@ -27,6 +34,7 @@ import json
 import logging
 import os
 import sqlite3
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -34,7 +42,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
-from airhead.history import sanitize_history, to_wire_message
+from airhead.history import compact_history, sanitize_history
 from airhead.repo import decode_instant, encode_instant
 from airhead.repo.base import RepoError
 
@@ -43,6 +51,9 @@ log = logging.getLogger("airhead.repo.turns")
 # PRD §7. Long enough to answer "what did it do last quarter", short enough that a
 # household's transcript is not kept indefinitely.
 TURN_TTL = timedelta(days=90)
+# Attempts only answer "how many today?" in the household's zone; two days covers any
+# UTC offset with room to spare, and keeps the rows out of the audit log's lifetime.
+ATTEMPT_TTL = timedelta(days=2)
 
 DEFAULT_TABLE = "airhead"
 DEFAULT_LIMIT = 25
@@ -141,6 +152,14 @@ class TurnRepo(Protocol):
         """Drop turns past their TTL. Returns how many rows were removed."""
         ...
 
+    def record_attempt(self, household_id: str, *, at: datetime) -> None:
+        """Note that a model call is about to start. Counted by `count_attempts`."""
+        ...
+
+    def count_attempts(self, household_id: str, *, since: datetime) -> int:
+        """How many model calls started at or after `since`."""
+        ...
+
 
 # --- shared codec -------------------------------------------------------------
 
@@ -193,12 +212,14 @@ def _pending_from(raw: Any) -> PendingCall | None:
 def _history_json(turn: AgentTurn) -> str:
     """The conversation history, as JSON that is still valid history when read back.
 
-    Every entry is normalized to plain wire dicts first. `default=str` stays only as
+    Bounded by `compact_history` (last N exchanges, size cap, no stale thinking) so a
+    long conversation cannot grow the row past DynamoDB's 400 KB item limit. Every
+    entry is normalized to plain wire dicts first. `default=str` stays only as
     a crash guard for something genuinely unexpected — it must never be what makes a
     content block serializable, because what it produces is a `repr()` string that
     the model rejects on the next turn (issue #5).
     """
-    return json.dumps([to_wire_message(m) for m in (turn.history or [])], default=str)
+    return json.dumps(compact_history(turn.history), default=str)
 
 
 def _history_from(raw: Any, conversation_id: str | None = None) -> list[dict[str, Any]]:
@@ -230,6 +251,11 @@ def _usage_from(raw: Any) -> TurnUsage:
 
 def _sk(created_at: datetime, turn_id: str) -> str:
     return f"TURN#{encode_instant(created_at)}#{turn_id}"
+
+
+def _attempt_sk(at: datetime) -> str:
+    # The random suffix keeps two attempts in the same microsecond from colliding.
+    return f"ATTEMPT#{encode_instant(at)}#{uuid.uuid4().hex}"
 
 
 def _conv_sk(conversation_id: str) -> str:
@@ -351,6 +377,36 @@ class DynamoTurnRepo:
         del household_id, now
         return 0
 
+    def record_attempt(self, household_id: str, *, at: datetime) -> None:
+        with _translate_dynamo():
+            self.table.put_item(
+                Item={
+                    "PK": _pk(household_id),
+                    "SK": _attempt_sk(at),
+                    "entity": "agentAttempt",
+                    "ttl": int((at + ATTEMPT_TTL).timestamp()),
+                }
+            )
+
+    def count_attempts(self, household_id: str, *, since: datetime) -> int:
+        from boto3.dynamodb.conditions import Key
+
+        kwargs: dict[str, Any] = {
+            # `~` sorts after every character of an encoded instant.
+            "KeyConditionExpression": Key("PK").eq(_pk(household_id))
+            & Key("SK").between(f"ATTEMPT#{encode_instant(since)}", "ATTEMPT#~"),
+            "Select": "COUNT",
+        }
+        total = 0
+        with _translate_dynamo():
+            while True:
+                response = self.table.query(**kwargs)
+                total += int(response.get("Count", 0))
+                last_key = response.get("LastEvaluatedKey")
+                if not last_key:
+                    return total
+                kwargs["ExclusiveStartKey"] = last_key
+
     def _live(self, item: dict[str, Any]) -> bool:
         ttl = item.get("ttl")
         return ttl is None or int(ttl) > int(self._clock().timestamp())
@@ -428,6 +484,14 @@ CREATE INDEX IF NOT EXISTS idx_turns_recent
     ON agent_turns (household_id, created_at, turn_id);
 CREATE INDEX IF NOT EXISTS idx_turns_conversation
     ON agent_turns (household_id, conversation_id, created_at, turn_id);
+
+CREATE TABLE IF NOT EXISTS agent_turn_attempts (
+    household_id TEXT NOT NULL,
+    started_at   TEXT NOT NULL,
+    ttl          INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_turn_attempts
+    ON agent_turn_attempts (household_id, started_at);
 """
 
 
@@ -521,8 +585,29 @@ class SqliteTurnRepo:
                 "DELETE FROM agent_turns WHERE household_id = ? AND ttl <= ?",
                 (household_id, cutoff),
             )
+            self.conn.execute(
+                "DELETE FROM agent_turn_attempts WHERE household_id = ? AND ttl <= ?",
+                (household_id, cutoff),
+            )
             self.conn.commit()
         return cursor.rowcount
+
+    def record_attempt(self, household_id: str, *, at: datetime) -> None:
+        with _translate_sqlite():
+            self.conn.execute(
+                "INSERT INTO agent_turn_attempts (household_id, started_at, ttl) VALUES (?,?,?)",
+                (household_id, encode_instant(at), int((at + ATTEMPT_TTL).timestamp())),
+            )
+            self.conn.commit()
+
+    def count_attempts(self, household_id: str, *, since: datetime) -> int:
+        with _translate_sqlite():
+            row = self.conn.execute(
+                "SELECT COUNT(*) FROM agent_turn_attempts "
+                "WHERE household_id = ? AND started_at >= ?",
+                (household_id, encode_instant(since)),
+            ).fetchone()
+        return int(row[0])
 
     def _now_epoch(self) -> int:
         return int(self._clock().timestamp())

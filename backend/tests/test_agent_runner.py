@@ -24,6 +24,7 @@ from airhead.agent.runner import (
     run_turn,
 )
 from airhead.domain import Visibility
+from airhead.history import MAX_HISTORY_TURNS
 from fakes import (
     ALEX,
     HOUSEHOLD,
@@ -254,6 +255,22 @@ def test_history_is_carried_into_the_next_turn() -> None:
     second = ask(deps, "and friday?", history=first.history)
     assert second.history[: len(first.history)] == first.history
     assert second.reply == "Still nothing."
+
+
+def test_only_recent_history_is_sent_to_the_model() -> None:
+    # A row written before the cap existed can be arbitrarily long; the model must
+    # not be paid to re-read all of it on every call.
+    client, deps, _ = harness([says("Sure.")])
+    long_history: list[dict[str, Any]] = []
+    for n in range(MAX_HISTORY_TURNS + 5):
+        long_history += [
+            {"role": "user", "content": f"old {n}"},
+            {"role": "assistant", "content": [{"type": "text", "text": f"reply {n}"}]},
+        ]
+    ask(deps, "and now?", history=long_history)
+    sent = client.requests[0]["messages"]
+    assert sent[0] == {"role": "user", "content": "old 5"}
+    assert len(sent) == 2 * MAX_HISTORY_TURNS + 1
 
 
 def test_usage_is_summed_across_iterations() -> None:

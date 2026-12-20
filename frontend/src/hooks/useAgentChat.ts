@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 
-import { postAgentTurn } from "../api";
+import { ApiError, postAgentTurn } from "../api";
 import { confirmMessage, hasAppliedWrite } from "../lib/agent";
 import type { AgentAction, AgentConfirmAnswer, AgentTurnRequest, PendingConfirmation } from "../types";
 
@@ -39,6 +39,22 @@ let seq = 0;
 function nextId(): string {
   seq += 1;
   return `e${seq}`;
+}
+
+/**
+ * What the error line says. The server's own message is written for this screen
+ * (the daily-budget 429 says when the assistant is back), so it is shown as-is.
+ * API Gateway's stage throttle also answers 429, but with no envelope - that one
+ * gets a plain-language line instead of "Request failed (429)".
+ */
+function agentErrorText(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 429 && err.code === "http_error") {
+      return "The assistant is busy right now. Try again in a minute.";
+    }
+    return err.message;
+  }
+  return err instanceof Error ? err.message : "Could not reach the assistant";
 }
 
 function browserZone(): string {
@@ -93,7 +109,7 @@ export function useAgentChat({ tz, onWrite }: Options): AgentChat {
           // whole feature is that the screen shows what the calendar holds.
           if (hasAppliedWrite(turn.actions)) onWrite();
         } catch (err) {
-          const text = err instanceof Error ? err.message : "Could not reach the assistant";
+          const text = agentErrorText(err);
           setEntries((prev) => [...prev, { id: nextId(), role: "error", text }]);
         } finally {
           inFlight.current = false;

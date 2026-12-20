@@ -80,7 +80,9 @@ past a gate it does not implement.
   "conversationId": "cnv_...",        // omit to start a new conversation
   "now": "2026-08-04T20:15:00Z",      // client clock, echoed into the user turn, never
                                        // the system prompt - see caching above
-  "tz": "America/New_York",
+  "tz": "America/New_York",          // fallback only: the household's configured zone
+                                       // wins, so a kiosk with a UTC OS clock still
+                                       // books "3pm" at 3pm household time
   "confirm": {                         // present only when answering a pending gate
     "callId": "call_...",
     "approved": true

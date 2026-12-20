@@ -9,9 +9,11 @@ on every invocation, and pytest would need AWS credentials just to import the ap
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Annotated, Any
 
@@ -21,6 +23,42 @@ from airhead.api.errors import NotFound, Unauthorized
 from airhead.domain import Member
 from airhead.repo.base import EventRepo, MemberRepo, RoutineRepo, SourceRepo
 from airhead.repo.turns import TurnRepo
+
+log = logging.getLogger("airhead.api.deps")
+
+# Daily agent-turn caps (turns started per household per local day; one turn can make
+# up to 8 model calls), enforced in
+# `airhead.api.budget` before any Bedrock call. Baked in here rather than left to the
+# environment because the env vars only exist once Terraform is applied, and a code
+# deploy must be safe on its own. A turn costs roughly $0.02-0.05 on Sonnet 4.6 and at
+# most ~$0.20 (the agent Lambda's 28s timeout bounds the loop, whatever MAX_ITERATIONS
+# says), so:
+# - the public demo is unauthenticated and shared by every visitor: 30/day is a handful
+#   of people trying it, ~$1/day typical and ~$6/day worst case;
+# - the family household is behind Cognito; the PRD budgets ~20 turns/day, so 200 is
+#   10x headroom that still bounds a runaway client to ~$40/day.
+DEFAULT_DEMO_DAILY_TURNS = 30
+DEFAULT_FAMILY_DAILY_TURNS = 200
+
+
+def _env_int(name: str, default: int) -> int:
+    """A non-negative int from the environment; anything else falls back to `default`.
+
+    A typo in a Lambda env var must not turn a spend cap into a crash on every request,
+    or - worse - into no cap at all.
+    """
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        log.warning("bad_env_int", extra={"env": name})
+        return default
+    if value < 0:
+        log.warning("bad_env_int", extra={"env": name})
+        return default
+    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +79,9 @@ class Settings:
     # Public SPA client id (no secret); served to the login screen by /api/auth/config.
     cognito_client_id: str | None = None
     region: str = "us-east-1"
+    # Agent turns per household per local day; 0 switches the agent off for that realm.
+    demo_daily_turns: int = DEFAULT_DEMO_DAILY_TURNS
+    family_daily_turns: int = DEFAULT_FAMILY_DAILY_TURNS
 
 
 @lru_cache(maxsize=1)
@@ -57,6 +98,8 @@ def get_settings() -> Settings:
         family_household_id=os.environ.get("AIRHEAD_FAMILY_HOUSEHOLD_ID") or None,
         cognito_client_id=os.environ.get("AIRHEAD_COGNITO_CLIENT_ID") or None,
         region=os.environ.get("AWS_REGION", "us-east-1"),
+        demo_daily_turns=_env_int("AIRHEAD_DEMO_DAILY_TURNS", DEFAULT_DEMO_DAILY_TURNS),
+        family_daily_turns=_env_int("AIRHEAD_FAMILY_DAILY_TURNS", DEFAULT_FAMILY_DAILY_TURNS),
     )
 
 
@@ -137,6 +180,30 @@ def get_household_id(request: Request) -> str:
     if verified_claims(request) is None:
         raise Unauthorized("Sign in to view the family calendar.")
     return settings.family_household_id
+
+
+def is_demo_realm(request: Request) -> bool:
+    """True on the public, unauthenticated demo; False on `/family/*`.
+
+    Keyed off the same scope flag `get_household_id` uses to pick the realm, so the two
+    cannot disagree about which household a request is in.
+    """
+    return not request.scope.get(FAMILY_SCOPE_KEY)
+
+
+def get_turn_budget(demo: Annotated[bool, Depends(is_demo_realm)]) -> int:
+    """Today's agent-turn cap for the realm this request is in."""
+    settings = get_settings()
+    return settings.demo_daily_turns if demo else settings.family_daily_turns
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def get_clock() -> Callable[[], datetime]:
+    """Server time, as a seam: tests pin it rather than racing the wall clock."""
+    return _utc_now
 
 
 def get_tz() -> str:
@@ -248,6 +315,9 @@ Routines = Annotated[RoutineRepo, Depends(get_routine_repo)]
 Runner = Annotated[Any, Depends(get_runner)]
 AgentRuntime = Annotated[Any, Depends(get_agent_deps)]
 HouseholdId = Annotated[str, Depends(get_household_id)]
+DemoRealm = Annotated[bool, Depends(is_demo_realm)]
+TurnBudget = Annotated[int, Depends(get_turn_budget)]
+Clock = Annotated[Callable[[], datetime], Depends(get_clock)]
 Tz = Annotated[str, Depends(get_tz)]
 
 

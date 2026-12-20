@@ -85,7 +85,8 @@ wire (additive; the display shows a `DUE` chip when present).
 ```
 next_due(routine, today) -> date | None
     anchor ELAPSED : last_done_on + interval_days            (None if either is missing)
-    anchor CALENDAR: next occurrence of last_done_on's month/day strictly after last_done_on
+    anchor CALENDAR: last_done_on's month/day, round(interval_days / 365) years later
+                     (minimum 1 - so annual items land on the next anniversary); Feb 29 -> Feb 28
 status(routine, today) -> "paused" | "unscheduled" | "overdue" | "due_soon" | "ok"
     due_soon = due within 7 days (inclusive)
 reproject(routine, events, *, today) -> Routine
