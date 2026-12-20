@@ -33,12 +33,13 @@ export function SessionControls({ members, actorId, onActorChange, exitLabel, on
 
   const actor = members.find((m) => m.memberId === actorId);
   // A failed refresh empties the roster; keep the name the screen already showed.
-  const [lastName, setLastName] = useState<string | null>(null);
+  // Kept with its id, so one person's name is never shown for another.
+  const [lastKnown, setLastKnown] = useState<{ id: string; name: string } | null>(null);
   const currentName = actor?.displayName;
   useEffect(() => {
-    if (currentName !== undefined) setLastName(currentName);
-  }, [currentName]);
-  const label = currentName ?? lastName ?? UNKNOWN_ACTOR;
+    if (currentName !== undefined) setLastKnown({ id: actorId, name: currentName });
+  }, [actorId, currentName]);
+  const label = currentName ?? (lastKnown?.id === actorId ? lastKnown.name : undefined) ?? UNKNOWN_ACTOR;
   const next = () => {
     if (members.length < 2) return;
     const index = members.findIndex((m) => m.memberId === actorId);

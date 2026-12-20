@@ -2,7 +2,8 @@
 
 The public demo runs agent turns for anyone who opens the page; API Gateway's stage
 throttle bounds the *rate* but not the *total*, and every turn is billed tokens. So each
-household gets a number of model calls per local day (`deps.get_turn_budget`), counted
+household gets a number of agent turns (requests, not model calls) per local day
+(`deps.get_turn_budget`), counted
 from attempt rows in the turn repo - attempts, not stored turns, because a turn that
 times out mid-loop has spent its tokens without ever being stored.
 

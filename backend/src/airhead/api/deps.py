@@ -26,7 +26,8 @@ from airhead.repo.turns import TurnRepo
 
 log = logging.getLogger("airhead.api.deps")
 
-# Daily agent-turn caps (model calls started per household per local day), enforced in
+# Daily agent-turn caps (turns started per household per local day; one turn can make
+# up to 8 model calls), enforced in
 # `airhead.api.budget` before any Bedrock call. Baked in here rather than left to the
 # environment because the env vars only exist once Terraform is applied, and a code
 # deploy must be safe on its own. A turn costs roughly $0.02-0.05 on Sonnet 4.6 and at
