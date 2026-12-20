@@ -194,10 +194,24 @@ class TestCompletedTurn:
             "cacheReadInputTokens": 980,
         }
 
-    def test_client_now_and_tz_reach_the_runner(self, harness):
-        post(harness, message="hi", now="2026-08-04T20:15:00Z", tz="Europe/Berlin")
+    def test_client_now_reaches_the_runner(self, harness):
+        post(harness, message="hi", now="2026-08-04T20:15:00Z")
         assert harness.runner.last.now == datetime(2026, 8, 4, 20, 15, tzinfo=UTC)
+
+    def test_household_tz_beats_the_client_tz(self, harness):
+        # A kiosk whose OS clock is UTC would otherwise book "3pm" five hours off.
+        post(harness, message="add soccer at 3pm", tz="UTC")
+        assert harness.runner.last.tz == "America/New_York"
+
+    def test_client_tz_is_the_fallback_when_no_household_tz(self, harness):
+        harness.client.app.dependency_overrides[deps.get_tz] = lambda: ""
+        post(harness, message="hi", tz="Europe/Berlin")
         assert harness.runner.last.tz == "Europe/Berlin"
+
+    def test_utc_when_nobody_names_a_zone(self, harness):
+        harness.client.app.dependency_overrides[deps.get_tz] = lambda: ""
+        post(harness, message="hi")
+        assert harness.runner.last.tz == "UTC"
 
     def test_now_defaults_to_server_time_and_tz_to_the_household(self, harness):
         post(harness, message="hi")

@@ -182,6 +182,12 @@ def agent_turn(
             args=dict(pending.args),
         )
 
+    # Whose wall clock "3pm" means. The household's configured zone wins: the client's
+    # is only the browser's guess - a kiosk whose OS clock is UTC, or a demo visitor in
+    # another state - and the agenda on screen is already drawn in the household zone.
+    # The client value is a fallback for a deployment with no zone configured.
+    zone = tz or body.tz or "UTC"
+
     request = runner.TurnRequest(
         household_id=household_id,
         actor=actor,
@@ -190,14 +196,14 @@ def agent_turn(
         # the system prompt: a timestamp in the cached prefix means the cache never
         # hits, silently, and nothing errors to say so.
         now=body.now or clock(),
-        tz=body.tz or tz,
+        tz=zone,
         history=list(previous.history) if previous is not None else [],
         confirm=confirmation,
     )
 
     # Last thing before the model: a request rejected above (unknown conversation,
     # stale gate) never reached Bedrock and so does not spend the household's budget.
-    budget.spend_turn(turns, household_id, limit=turn_budget, now=clock(), tz=tz, demo=demo)
+    budget.spend_turn(turns, household_id, limit=turn_budget, now=clock(), tz=zone, demo=demo)
 
     try:
         result = runner.run_turn(request, deps=agent_deps)
