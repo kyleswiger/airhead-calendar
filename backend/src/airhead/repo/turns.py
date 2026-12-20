@@ -42,7 +42,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
-from airhead.history import sanitize_history, to_wire_message
+from airhead.history import compact_history, sanitize_history
 from airhead.repo import decode_instant, encode_instant
 from airhead.repo.base import RepoError
 
@@ -212,12 +212,14 @@ def _pending_from(raw: Any) -> PendingCall | None:
 def _history_json(turn: AgentTurn) -> str:
     """The conversation history, as JSON that is still valid history when read back.
 
-    Every entry is normalized to plain wire dicts first. `default=str` stays only as
+    Bounded by `compact_history` (last N exchanges, size cap, no stale thinking) so a
+    long conversation cannot grow the row past DynamoDB's 400 KB item limit. Every
+    entry is normalized to plain wire dicts first. `default=str` stays only as
     a crash guard for something genuinely unexpected — it must never be what makes a
     content block serializable, because what it produces is a `repr()` string that
     the model rejects on the next turn (issue #5).
     """
-    return json.dumps([to_wire_message(m) for m in (turn.history or [])], default=str)
+    return json.dumps(compact_history(turn.history), default=str)
 
 
 def _history_from(raw: Any, conversation_id: str | None = None) -> list[dict[str, Any]]:

@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from anthropic.types.beta import BetaTextBlock, BetaToolUseBlock
 
+from airhead.history import MAX_HISTORY_TURNS
 from airhead.repo.sqlite import connect
 from airhead.repo.turns import (
     TURN_TTL,
@@ -293,6 +294,27 @@ class TestPurge:
         turns = DynamoTurnRepo(TEST_TABLE, resource=dynamo_resource)
         turns.put(make_turn("turn_1"))
         assert turns.purge_expired(HOUSEHOLD) == 0
+
+
+class TestHistoryBound:
+    def test_stored_history_keeps_only_the_recent_exchanges(self, backend):
+        history: list[dict[str, Any]] = []
+        for n in range(MAX_HISTORY_TURNS + 4):
+            history.append({"role": "user", "content": f"message {n}"})
+            history.append(
+                {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "thinking", "thinking": "t", "signature": "s"},
+                        {"type": "text", "text": f"reply {n}"},
+                    ],
+                }
+            )
+        backend.turns.put(make_turn("turn_1", history=history))
+        stored = backend.turns.latest(HOUSEHOLD, "cnv_1").history
+        assert stored[0] == {"role": "user", "content": "message 4"}
+        assert len(stored) == 2 * MAX_HISTORY_TURNS
+        assert all(b["type"] == "text" for m in stored[1::2] for b in m["content"])
 
 
 class TestAttempts:

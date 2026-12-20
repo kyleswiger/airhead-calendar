@@ -27,7 +27,7 @@ from airhead.agent.tools import (
     settle_confirmation,
 )
 from airhead.domain import Member
-from airhead.history import to_wire_content, to_wire_message
+from airhead.history import compact_history, to_wire_content, to_wire_message
 from airhead.repo.base import EventRepo, MemberRepo, RoutineRepo
 
 __all__ = [
@@ -112,7 +112,9 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
     settled = settle_confirmation(ctx)
 
     messages: list[dict] = [
-        *request.history,
+        # Bounded here as well as on write: rows stored before the cap existed can be
+        # arbitrarily long, and every token of this prefix is paid for on every call.
+        *compact_history(request.history),
         {
             "role": "user",
             "content": user_turn(
