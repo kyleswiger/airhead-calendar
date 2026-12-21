@@ -210,6 +210,8 @@ function parseAction(value: unknown): AgentAction | null {
   const action: AgentAction = { tool, status: asString(value["status"]) ?? "unknown" };
   const eventId = asString(value["eventId"]);
   if (eventId !== undefined) action.eventId = eventId;
+  const detail = asString(value["detail"]);
+  if (detail !== undefined) action.detail = detail;
   return action;
 }
 

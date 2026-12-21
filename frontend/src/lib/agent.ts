@@ -47,6 +47,27 @@ export function confirmLabels(pending: PendingConfirmation): ConfirmLabels {
   return { approve: "Yes, do it", reject: "No, cancel" };
 }
 
+const CHANGE_VERBS: Readonly<Record<string, string>> = {
+  create_event: "Added",
+  update_event: "Changed",
+  confirm_event: "Confirmed",
+  delete_event: "Deleted",
+  set_tier: "Updated",
+  set_visibility: "Updated",
+  merge_events: "Updated",
+  unmerge: "Updated",
+  log_done: "Marked done",
+  create_routine: "Routine added",
+  update_routine: "Routine changed",
+  delete_routine: "Routine deleted",
+  undo_completion: "Undone",
+};
+
+/** The past-tense label for an applied action. An unknown tool is "Updated", never a guess. */
+export function changeVerb(tool: string): string {
+  return CHANGE_VERBS[tool] ?? "Updated";
+}
+
 /**
  * The message body that rides along with a `confirm` answer. The contract
  * requires `message` on every request, and a gate answer is still a turn, so
