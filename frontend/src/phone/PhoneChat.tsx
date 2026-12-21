@@ -300,7 +300,7 @@ export function PhoneChat({ chat, actor, actorId, members, intro, keyboardOpen, 
           className="ph-chat__input"
           rows={1}
           value={draft}
-          placeholder={gateOpen ? "Answer above to continue" : "Ask or add something…"}
+          placeholder={gateOpen ? "Answer above first" : "Ask or add…"}
           disabled={gateOpen}
           autoCapitalize="sentences"
           enterKeyHint="send"

@@ -39,6 +39,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      # Phone + kiosk smoke suite: fixture mode, agent turn stubbed, no network.
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
 
   terraform:
     runs-on: ubuntu-latest

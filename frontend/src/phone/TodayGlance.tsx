@@ -142,7 +142,7 @@ export function TodayGlance({ agenda, members, today, now, onOpenAgenda }: Today
         </h2>
         {/* The stretched control: its ::after covers the card, so a tap anywhere opens the agenda. */}
         <button type="button" className="ph-glance__open" onClick={onOpenAgenda}>
-          Week <span aria-hidden="true">›</span>
+          Agenda <span aria-hidden="true">›</span>
           <span className="sr-only">: open the agenda</span>
         </button>
       </div>
