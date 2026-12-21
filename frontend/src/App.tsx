@@ -15,6 +15,8 @@ import { useNow } from "./hooks/useNow";
 import { useRoutines } from "./hooks/useRoutines";
 import { daySpan, findDay, indexMembers } from "./lib/agenda";
 import { addDays, daysBetween, formatMonthDay, todayIsoDate } from "./lib/format";
+import { useSurface } from "./lib/surface";
+import { PhoneApp } from "./phone/PhoneApp";
 
 const WEEK_DAYS = 7;
 
@@ -30,6 +32,8 @@ interface AppProps {
 export function App({ realm, actorId, onActorChange, onExit }: AppProps) {
   const now = useNow();
   const today = todayIsoDate(now);
+  // Kitchen display or phone: two shells over the same hooks (`lib/surface.ts`).
+  const surface = useSurface();
 
   const [view, setView] = useState<ViewMode>("day");
   const [selected, setSelected] = useState(today);
@@ -44,12 +48,15 @@ export function App({ realm, actorId, onActorChange, onExit }: AppProps) {
   // slices of the same window, so tapping between them is instant and the
   // kiosk makes one call every five minutes instead of one per tap.
   const windowStart = useMemo(() => {
+    // The phone has no day stepping: its agenda is always the week from today.
+    if (surface === "phone") return today;
     const offset = daysBetween(today, selected);
     return offset >= 0 && offset < WEEK_DAYS ? today : selected;
-  }, [today, selected]);
+  }, [surface, today, selected]);
 
   const windowEnd = addDays(windowStart, WEEK_DAYS - 1);
-  const { data, status, error, fetchedAt, stale, reload } = useAgenda(windowStart, windowEnd, realm);
+  const agenda = useAgenda(windowStart, windowEnd, realm);
+  const { data, status, error, fetchedAt, stale, reload } = agenda;
 
   const members = useMemo(() => indexMembers(data?.members ?? []), [data]);
 
@@ -101,6 +108,24 @@ export function App({ realm, actorId, onActorChange, onExit }: AppProps) {
     }
     setSelected((d) => addDays(d, delta));
   };
+
+  if (surface === "phone") {
+    return (
+      <PhoneApp
+        realm={realm}
+        actorId={actorId}
+        onActorChange={onActorChange}
+        {...(onExit !== undefined ? { onExit } : {})}
+        now={now}
+        today={today}
+        agenda={agenda}
+        members={members}
+        chat={chat}
+        routines={routines}
+        onCompleteRoutine={completeFromAgenda}
+      />
+    );
+  }
 
   return (
     <main className="shell">

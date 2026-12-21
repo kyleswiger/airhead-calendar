@@ -17,6 +17,8 @@ build/
 # Node
 node_modules/
 frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
 
 # Terraform
 .terraform/

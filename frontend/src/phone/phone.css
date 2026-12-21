@@ -1,0 +1,761 @@
+/*
+ * Phone surface. Every selector in src/phone/*.css starts with `.phone` or
+ * `html[data-surface="phone"]`, so nothing here can reach the kitchen display.
+ *
+ * On the phone 1rem = 10px (at the browser's default size): the kiosk's
+ * rem-based components shrink in proportion, and its 4.5rem tap targets land
+ * at 45px.
+ */
+
+html[data-surface="phone"] {
+  font-size: 62.5%;
+}
+
+/* The shell is fixed to the visible area; the document itself never scrolls
+   or rubber-bands, only the panels inside it do. */
+html[data-surface="phone"],
+html[data-surface="phone"] body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.phone {
+  /* Phone type scale. Inputs additionally use max(16px, ...) so iOS never zooms on focus. */
+  --ph-fs-xs: 1.3rem;
+  --ph-fs-sm: 1.5rem;
+  --ph-fs: 1.7rem;
+  --ph-fs-lg: 2rem;
+  --ph-fs-xl: 2.4rem;
+  /* Minimum tap target, 48px. */
+  --ph-tap: 4.8rem;
+  --ph-gap: 1.2rem;
+  --ph-pad: 1.6rem;
+  --ph-radius: 1.2rem;
+
+  /* The kiosk's tokens, re-pointed so reused kiosk components come out phone-sized. */
+  --fs-min: 1.5rem;
+  --fs-body: 1.7rem;
+  --fs-title: 2rem;
+
+  /* Where the content column starts and ends: the safe area on a phone in
+     landscape, a centred 72rem column on a tablet. Percentages resolve
+     against each user's own width; every user is a full-width child. */
+  --ph-col: 72rem;
+  --ph-edge-l: max(env(safe-area-inset-left, 0px), calc((100% - var(--ph-col)) / 2));
+  --ph-edge-r: max(env(safe-area-inset-right, 0px), calc((100% - var(--ph-col)) / 2));
+
+  /* Sized and placed from the visual viewport (useKeyboardViewport), so an
+     on-screen keyboard shrinks the shell instead of covering its bottom. */
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--ph-vvtop, 0px);
+  height: 100%;
+  height: var(--ph-vvh, 100dvh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  font-size: var(--ph-fs);
+  line-height: 1.35;
+}
+
+/* ---------------------------------------------------------------- header -- */
+
+.phone .ph-head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: calc(env(safe-area-inset-top, 0px) + 0.4rem) calc(var(--ph-edge-r) + var(--ph-pad)) 0.6rem
+    calc(var(--ph-edge-l) + var(--ph-pad));
+  border-bottom: 1px solid var(--line);
+}
+
+.phone .ph-head__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: var(--ph-tap);
+}
+
+.phone .ph-head__date {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--ph-fs-lg);
+  line-height: 1.2;
+}
+
+.phone .ph-head__weekday {
+  font-weight: 600;
+}
+
+.phone .ph-head__monthday {
+  color: var(--muted);
+}
+
+/* Who the phone acts as, and the exit: the kiosk's own controls, phone-sized. */
+.phone .ph-head .session {
+  flex: none;
+  gap: 0.6rem;
+}
+
+.phone .ph-head .session__btn {
+  min-height: 4.4rem;
+  padding: 0 1.2rem;
+  border-radius: 1rem;
+  font-size: var(--ph-fs-sm);
+}
+
+/* The actor button carries its own caption. Screen readers get the button's
+   aria-label ("Acting as Alex. Tap to switch person."), so this is visual only. */
+.phone .ph-head .session__btn:first-child {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.1rem;
+  line-height: 1.15;
+}
+
+.phone .ph-head .session__btn:first-child::before {
+  content: "Acting as";
+  font-size: 1.4rem;
+  color: var(--muted);
+}
+
+.phone .ph-head .member-tag--small .member-tag__name {
+  font-size: var(--ph-fs-sm);
+  color: var(--fg);
+}
+
+.phone .ph-head__status:empty {
+  display: none;
+}
+
+.phone .ph-head__status .status {
+  font-size: 1.4rem;
+  letter-spacing: 0.01em;
+  padding: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ----------------------------------------------------------------- panels -- */
+
+.phone .ph-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+}
+
+/* Each panel has a definite height (inset: 0) and min-height: 0, which is what
+   PhoneChat needs to scroll its own log and pin its own composer. */
+.phone .ph-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-left: var(--ph-edge-l);
+  padding-right: var(--ph-edge-r);
+}
+
+.phone .ph-panel[hidden] {
+  display: none;
+}
+
+.phone .ph-panel > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* --------------------------------------------------------------- buttons -- */
+
+.phone .ph-btn {
+  min-height: var(--ph-tap);
+  padding: 0 1.8rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  font-size: var(--ph-fs-sm);
+  font-weight: 600;
+  color: var(--fg);
+  background: var(--surface);
+}
+
+.phone .ph-btn--small {
+  min-height: 4.4rem;
+  padding: 0 1.4rem;
+}
+
+/* ---------------------------------------------------------- today glance -- */
+
+.phone .ph-glance {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  padding: 1.2rem 1.4rem;
+  border: 1px solid var(--line);
+  border-radius: var(--ph-radius);
+  background: var(--surface);
+}
+
+.phone .ph-glance__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.phone .ph-glance__heading {
+  font-size: var(--ph-fs);
+  font-weight: 600;
+}
+
+.phone .ph-glance__date {
+  margin-left: 0.4rem;
+  font-size: var(--ph-fs-sm);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.phone .ph-glance__open {
+  min-height: 4.4rem;
+  margin: -1rem -0.6rem -1rem 0;
+  padding: 0 0.8rem;
+  border-radius: 0.8rem;
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+/* The stretched target: a tap anywhere on the card opens the agenda. */
+.phone .ph-glance__open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--ph-radius);
+}
+
+.phone .ph-glance__open:focus-visible {
+  outline: none;
+}
+
+.phone .ph-glance__open:focus-visible::after {
+  outline: 3px solid var(--fg);
+  outline-offset: 2px;
+}
+
+.phone .ph-glance__rows {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.phone .ph-glance__row {
+  display: grid;
+  grid-template-columns: 7.6rem minmax(0, 1fr);
+  gap: 1rem;
+  align-items: baseline;
+}
+
+.phone .ph-glance__time {
+  font-size: var(--ph-fs-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.phone .ph-glance__what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.8rem;
+  min-width: 0;
+}
+
+.phone .ph-glance__title {
+  font-size: var(--ph-fs);
+  overflow-wrap: anywhere;
+}
+
+.phone .ph-glance__row--t2,
+.phone .ph-glance__row--busy {
+  color: var(--muted);
+}
+
+.phone .ph-glance__row--busy .ph-glance__title {
+  font-size: var(--ph-fs-sm);
+}
+
+.phone .ph-glance__flag {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.phone .ph-glance .member-tag--small .member-tag__name {
+  font-size: 1.4rem;
+}
+
+.phone .ph-glance__note,
+.phone .ph-glance__more {
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+.phone .ph-glance__tomorrow {
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--line);
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.phone .ph-glance__tomorrow-label {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+/* ---------------------------------------------------------------- agenda -- */
+
+.phone .ph-agenda {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--ph-pad) var(--ph-pad);
+}
+
+.phone .ph-agenda__note {
+  padding: 2.4rem 0 1.2rem;
+  font-size: var(--ph-fs);
+  color: var(--muted);
+}
+
+.phone .ph-agenda__detail {
+  padding-bottom: 1.2rem;
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+.phone .ph-agenda__stale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1.2rem;
+  padding: 0.6rem 0.6rem 0.6rem 1.2rem;
+  border-left: 4px solid var(--warn);
+  border-radius: 0.8rem;
+  background: var(--surface-hi);
+  font-size: var(--ph-fs-sm);
+}
+
+/* Each day's heading sticks to the top while its own rows scroll under it,
+   then hands over to the next day's. */
+.phone .ph-agenda .day__heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 1.4rem 0 0.6rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  font-size: var(--ph-fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.phone .ph-agenda section.day:first-of-type .day__heading {
+  color: var(--fg);
+}
+
+.phone .ph-agenda .day__empty {
+  padding: 1rem 0 0.4rem;
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+/* The kiosk row is three columns (13rem who / 10.5rem when / what). On a
+   phone: when on the left, what on the right, who under the title. Same DOM,
+   placed by grid areas. */
+.phone .ph-agenda .row {
+  grid-template-columns: 7.6rem minmax(0, 1fr);
+  grid-template-areas:
+    "time body"
+    "time member";
+  align-items: start;
+  gap: 0.4rem 1.2rem;
+  min-height: 4.8rem;
+  padding: 1rem 0.4rem 1rem 1rem;
+}
+
+.phone .ph-agenda .row__member {
+  grid-area: member;
+  flex-direction: row;
+}
+
+.phone .ph-agenda .row__time {
+  grid-area: time;
+  padding-top: 0.2rem;
+  font-size: var(--ph-fs-sm);
+  white-space: normal;
+}
+
+.phone .ph-agenda .row__body {
+  grid-area: body;
+}
+
+.phone .ph-agenda .row__allday {
+  font-size: 1.4rem;
+  letter-spacing: 0.04em;
+}
+
+.phone .ph-agenda .row__through {
+  font-size: 1.4rem;
+}
+
+.phone .ph-agenda .row__headline {
+  flex-wrap: wrap;
+  gap: 0.4rem 0.6rem;
+}
+
+.phone .ph-agenda .row__title {
+  font-size: var(--ph-fs);
+  line-height: 1.25;
+}
+
+.phone .ph-agenda .row__meta {
+  gap: 0.2rem 1rem;
+  font-size: 1.4rem;
+}
+
+.phone .ph-agenda .member-tag__name {
+  font-size: 1.4rem;
+  font-weight: 500;
+}
+
+.phone .ph-agenda .row--t2 .member-tag__name {
+  color: var(--muted);
+}
+
+/* Chips carry meaning (FAMILY, PROPOSED, DUE), so they stay at 14px. */
+.phone .chip {
+  font-size: 1.4rem;
+  letter-spacing: 0.05em;
+  padding: 0 0.6rem;
+  border-radius: 0.4rem;
+}
+
+.phone .chip--proposed {
+  border-width: 1.5px;
+}
+
+/* Busy band: who on top, then the band with its count, the time-of-day
+   track as a thin bar under the label. */
+.phone .ph-agenda .row--busy {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "member"
+    "busy"
+    "panel";
+  gap: 0.2rem;
+}
+
+/* Line one: the span and the chevron. Line two: the count, then the
+   time-of-day track filling the rest. Same button, placed by grid areas. */
+.phone .ph-agenda .busy {
+  grid-area: busy;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "label label chevron"
+    "count track track";
+  align-items: center;
+  gap: 0.6rem 1rem;
+  min-height: 4.4rem;
+  padding: 0.4rem 0.6rem 0.6rem 0;
+}
+
+.phone .ph-agenda .busy__label {
+  grid-area: label;
+  font-size: var(--ph-fs-sm);
+  white-space: normal;
+}
+
+.phone .ph-agenda .busy__count {
+  grid-area: count;
+  padding: 0 0.8rem;
+  font-size: var(--ph-fs-sm);
+}
+
+.phone .ph-agenda .busy__track {
+  grid-area: track;
+  width: auto;
+  height: 0.6rem;
+}
+
+.phone .ph-agenda .busy__chevron {
+  grid-area: chevron;
+  margin-left: 0;
+  font-size: var(--ph-fs);
+}
+
+.phone .ph-agenda .busy__panel {
+  grid-area: panel;
+  grid-column: auto;
+  padding: 0.2rem 0 0.6rem;
+}
+
+.phone .ph-agenda .busy__note,
+.phone .ph-agenda .busy__item {
+  font-size: var(--ph-fs-sm);
+}
+
+.phone .ph-agenda .busy__item {
+  gap: 1rem;
+}
+
+.phone .ph-agenda .busy__item-time {
+  min-width: 7rem;
+}
+
+.phone .ph-agenda .row__hint {
+  font-size: 1.4rem;
+}
+
+/* -------------------------------------------------------------- routines -- */
+
+/* RoutinesPanel is built as the kiosk's right-hand dialog over a scrim. Here
+   it is the tab's whole content: no scrim, no 46vw strip, the tab bar stays. */
+.phone .ph-panel--routines .chat-scrim {
+  display: none;
+}
+
+.phone .ph-panel--routines .chat.routines {
+  position: static;
+  width: auto;
+  border-left: 0;
+  box-shadow: none;
+  background: var(--bg);
+}
+
+.phone .ph-panel--routines .chat__head {
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem var(--ph-pad) 1rem;
+}
+
+.phone .ph-panel--routines .chat__title {
+  font-size: var(--ph-fs-lg);
+  font-weight: 600;
+}
+
+.phone .ph-panel--routines .routines__sub {
+  font-size: var(--ph-fs-sm);
+}
+
+.phone .ph-panel--routines .chat__close {
+  min-width: var(--ph-tap);
+  min-height: var(--ph-tap);
+  font-size: var(--ph-fs-lg);
+}
+
+.phone .ph-panel--routines .routines__body {
+  overscroll-behavior: contain;
+  gap: 1.2rem;
+  padding: 1.2rem var(--ph-pad) var(--ph-pad);
+}
+
+.phone .ph-panel--routines .rtn {
+  gap: 0.6rem 1rem;
+  padding-left: 0.8rem;
+  border-left-width: 4px;
+}
+
+.phone .ph-panel--routines .rtn__headline {
+  flex-wrap: wrap;
+  gap: 0.4rem 0.6rem;
+}
+
+.phone .ph-panel--routines .rtn__who {
+  flex-wrap: wrap;
+}
+
+.phone .ph-panel--routines .rtn__done {
+  min-width: 0;
+  min-height: var(--ph-tap);
+  padding: 0 1.4rem;
+  font-size: var(--ph-fs-sm);
+}
+
+.phone .ph-panel--routines .rtn__action,
+.phone .ph-panel--routines .rtn-add__suggest,
+.phone .ph-panel--routines .rtn-add__save,
+.phone .ph-panel--routines .routines__undo-btn,
+.phone .ph-panel--routines .routines__link {
+  min-width: 0;
+  min-height: var(--ph-tap);
+}
+
+.phone .ph-panel--routines .rtn-add__open {
+  min-height: 5.2rem;
+}
+
+/* iOS zooms the whole page when a focused field is under 16px. */
+.phone .ph-panel--routines input,
+.phone .ph-panel--routines select,
+.phone .ph-panel--routines textarea {
+  font-size: max(16px, var(--ph-fs));
+}
+
+.phone .ph-panel--routines .rtn-add__input {
+  min-height: var(--ph-tap);
+}
+
+/* ----------------------------------------------------------------- tabs -- */
+
+.phone .ph-tabs {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0 var(--ph-edge-r) env(safe-area-inset-bottom, 0px) var(--ph-edge-l);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.phone .ph-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-width: var(--ph-tap);
+  min-height: 5.6rem;
+  padding: 0.4rem 0;
+  font-size: 1.4rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.phone .ph-tab[aria-current="page"] {
+  color: var(--fg);
+  font-weight: 700;
+}
+
+.phone .ph-tab__icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 5.6rem;
+  height: 2.8rem;
+  border-radius: 999px;
+}
+
+.phone .ph-tab[aria-current="page"] .ph-tab__icon {
+  background: var(--surface-hi);
+}
+
+.phone .ph-tab__badge {
+  position: absolute;
+  top: -0.4rem;
+  right: 0.4rem;
+  display: grid;
+  place-items: center;
+  min-width: 1.8rem;
+  height: 1.8rem;
+  padding: 0 0.4rem;
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.phone .ph-tab__badge--pending {
+  background: var(--warn);
+  color: var(--bg);
+}
+
+.phone .ph-tab__badge--busy {
+  top: -0.1rem;
+  right: 1rem;
+  min-width: 1.2rem;
+  height: 1.2rem;
+  padding: 0;
+  background: var(--fg);
+  animation: ph-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes ph-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+/* ------------------------------------------------------- keyboard open -- */
+
+/* The conversation and the composer get the room; the tabs come back with
+   the keyboard down. The actor stays: it decides what the agent may do. */
+.phone[data-keyboard="open"] .ph-tabs,
+.phone[data-keyboard="open"] .ph-head__status {
+  display: none;
+}
+
+.phone[data-keyboard="open"] .ph-head {
+  padding-bottom: 0.2rem;
+}
+
+/* ------------------------------------------------------------ landscape -- */
+
+/* A phone on its side has ~350px of height: the header goes to one row and
+   the tabs put their label beside the icon. */
+@media (max-height: 500px) {
+  .phone .ph-head {
+    flex-direction: row;
+    align-items: center;
+    gap: 1.2rem;
+    padding-top: calc(env(safe-area-inset-top, 0px) + 0.2rem);
+    padding-bottom: 0.2rem;
+  }
+
+  .phone .ph-head__bar {
+    display: contents;
+  }
+
+  .phone .ph-head__date {
+    order: 0;
+    flex: none;
+  }
+
+  .phone .ph-head__status {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .phone .ph-head .session {
+    order: 2;
+    margin-left: auto;
+  }
+
+  .phone .ph-tab {
+    flex-direction: row;
+    gap: 0.6rem;
+    min-height: var(--ph-tap);
+    padding: 0;
+  }
+
+  .phone .ph-tab__icon {
+    width: 4rem;
+  }
+}

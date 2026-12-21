@@ -174,6 +174,11 @@ export interface AgentAction {
   tool: string;
   status: string;
   eventId?: string;
+  /**
+   * Free-form extra the server attaches: routine tools put the routine id
+   * here, and a declined gate is `status: "error", detail: "declined"`.
+   */
+  detail?: string;
 }
 
 /**

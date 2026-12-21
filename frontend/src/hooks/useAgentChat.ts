@@ -10,8 +10,28 @@ import type { AgentAction, AgentConfirmAnswer, AgentTurnRequest, PendingConfirma
  */
 export type ChatEntry =
   | { id: string; role: "you"; text: string }
-  | { id: string; role: "agent"; text: string; actions: readonly AgentAction[] }
+  | {
+      id: string;
+      role: "agent";
+      text: string;
+      actions: readonly AgentAction[];
+      /** Set when this turn was the answer to a gate: what was asked, and what was said. */
+      answered?: AnsweredGate;
+    }
   | { id: string; role: "error"; text: string };
+
+/**
+ * The gate a turn answered, copied from the server's `pendingConfirmation` at
+ * the moment of the answer. A record for the display (the phone's "Deleted"
+ * card quotes it); it plays no part in authorising anything.
+ */
+export interface AnsweredGate {
+  callId: string;
+  tool: string;
+  summary: string;
+  eventId?: string;
+  approved: boolean;
+}
 
 export interface AgentChat {
   entries: readonly ChatEntry[];
@@ -76,7 +96,7 @@ export function useAgentChat({ tz, onWrite }: Options): AgentChat {
   const inFlight = useRef(false);
 
   const runTurn = useCallback(
-    (message: string, confirm?: AgentConfirmAnswer) => {
+    (message: string, confirm?: AgentConfirmAnswer, gate?: PendingConfirmation) => {
       if (inFlight.current) return;
       inFlight.current = true;
       setBusy(true);
@@ -99,11 +119,23 @@ export function useAgentChat({ tz, onWrite }: Options): AgentChat {
         try {
           const turn = await postAgentTurn(request);
           conversationId.current = turn.conversationId;
-          setEntries((prev) =>
-            turn.reply.length > 0
-              ? [...prev, { id: nextId(), role: "agent", text: turn.reply, actions: turn.actions }]
-              : prev,
-          );
+          const agentEntry: ChatEntry = {
+            id: nextId(),
+            role: "agent",
+            text: turn.reply,
+            actions: turn.actions,
+          };
+          if (confirm !== undefined && gate !== undefined) {
+            const answered: AnsweredGate = {
+              callId: gate.callId,
+              tool: gate.tool,
+              summary: gate.summary,
+              approved: confirm.approved,
+            };
+            if (gate.eventId !== undefined) answered.eventId = gate.eventId;
+            agentEntry.answered = answered;
+          }
+          setEntries((prev) => (turn.reply.length > 0 ? [...prev, agentEntry] : prev));
           if (turn.pendingConfirmation !== undefined) setPending(turn.pendingConfirmation);
           // Re-fetch rather than splice in a row we made up: the point of the
           // whole feature is that the screen shows what the calendar holds.
@@ -138,7 +170,7 @@ export function useAgentChat({ tz, onWrite }: Options): AgentChat {
   const answer = useCallback(
     (approved: boolean) => {
       if (pending === null) return;
-      runTurn(confirmMessage(approved), { callId: pending.callId, approved });
+      runTurn(confirmMessage(approved), { callId: pending.callId, approved }, pending);
     },
     [pending, runTurn],
   );

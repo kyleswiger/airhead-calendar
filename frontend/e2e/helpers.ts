@@ -1,0 +1,408 @@
+/**
+ * Shared pieces of the smoke suite: a `test` with the network guard and the
+ * fixed clock built in, an agent-turn stub, an overflow check, a fake speech
+ * recogniser, and the bundled fixtures read straight from `src/fixtures/`.
+ */
+
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { test as base, expect, type Locator, type Page, type Route } from "@playwright/test";
+
+export { sized } from "./sized";
+
+/* -------------------------------------------------------------- clock -- */
+
+/** Wednesday, Sep 30 2026, 8:44 AM in the household zone (the config pins `timezoneId`). */
+export const FIXED_NOW = new Date("2026-09-30T08:44:00-04:00");
+export const TODAY = "2026-09-30";
+
+/* ----------------------------------------------------------- fixtures -- */
+
+function readJson<T>(relative: string): T {
+  return JSON.parse(readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8")) as T;
+}
+
+export interface FixtureMember {
+  memberId: string;
+  displayName: string;
+}
+
+export interface FixtureEvent {
+  eventId: string;
+  title: string;
+  startLocal: string;
+  endLocal: string;
+  memberIds: string[];
+}
+
+interface AgendaFixture {
+  range: { start: string; end: string; tz: string };
+  members: FixtureMember[];
+  days: { date: string; rows: { kind: string; eventIds?: string[] }[] }[];
+}
+
+export const AGENDA = readJson<AgendaFixture>("../src/fixtures/agenda.sample.json");
+export const EVENTS = readJson<{ events: Record<string, FixtureEvent> }>("../src/fixtures/events.sample.json").events;
+
+/** The app shifts every fixture date by this many days so day one is today (`api.ts`). */
+const DAY_MS = 86_400_000;
+export const FIXTURE_DELTA = Math.round((Date.parse(TODAY) - Date.parse(AGENDA.range.start)) / DAY_MS);
+
+export function memberName(memberId: string): string {
+  const member = AGENDA.members.find((m) => m.memberId === memberId);
+  if (member === undefined) throw new Error(`fixture has no member ${memberId}`);
+  return member.displayName;
+}
+
+/** A regex for `text` that tolerates any whitespace (ICU puts U+202F before "AM"). */
+export function looseText(text: string): RegExp {
+  const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(escaped.replace(/\s+/g, "\\s+"));
+}
+
+/* ------------------------------------------------------- agent stub -- */
+
+export interface TurnRequest {
+  message: string;
+  now: string;
+  tz: string;
+  conversationId?: string;
+  confirm?: { callId: string; approved: boolean };
+}
+
+export interface TurnBody {
+  reply?: string;
+  actions?: { tool: string; status: string; eventId?: string }[];
+  pendingConfirmation?: { callId: string; tool: string; summary: string; eventId?: string };
+}
+
+export interface Deferred {
+  promise: Promise<void>;
+  release: () => void;
+}
+
+export function deferred(): Deferred {
+  let release = () => {};
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
+/**
+ * Stands in for `POST /api/agent/turn`. Replies are scripted in order; a
+ * request with nothing scripted gets a 500 and fails the test at teardown.
+ * `hold` keeps a reply in flight until the test releases it.
+ */
+export class AgentStub {
+  readonly requests: TurnRequest[] = [];
+  unscripted = 0;
+  private readonly script: { body: TurnBody; hold?: Promise<void> }[] = [];
+  private turn = 0;
+
+  async install(page: Page): Promise<void> {
+    await page.route("**/api/agent/turn", (route) => this.handle(route));
+  }
+
+  /** Queue the next reply. */
+  reply(body: TurnBody, options: { hold?: Promise<void> } = {}): this {
+    this.script.push(options.hold !== undefined ? { body, hold: options.hold } : { body });
+    return this;
+  }
+
+  private async handle(route: Route): Promise<void> {
+    const request = route.request();
+    if (request.method() !== "POST") {
+      await route.fulfill({ status: 405, body: "" });
+      return;
+    }
+    this.requests.push(request.postDataJSON() as TurnRequest);
+    const next = this.script.shift();
+    if (next === undefined) {
+      this.unscripted += 1;
+      await route.fulfill({
+        status: 500,
+        json: { error: { code: "unscripted", message: "The test did not script this agent turn" } },
+      });
+      return;
+    }
+    if (next.hold !== undefined) await next.hold;
+    this.turn += 1;
+    await route.fulfill({
+      json: {
+        conversationId: "cnv_test",
+        turnId: `turn_${this.turn}`,
+        reply: next.body.reply ?? "",
+        actions: next.body.actions ?? [],
+        ...(next.body.pendingConfirmation !== undefined
+          ? { pendingConfirmation: next.body.pendingConfirmation }
+          : {}),
+        usage: { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0 },
+      },
+    });
+  }
+}
+
+/** A delete gate for one fixture event. */
+export function deleteGate(eventId: string, callId = "call_del_1"): TurnBody {
+  const event = EVENTS[eventId];
+  if (event === undefined) throw new Error(`fixture has no event ${eventId}`);
+  return {
+    reply: "I can delete that for you.",
+    pendingConfirmation: {
+      callId,
+      tool: "delete_event",
+      summary: `Delete "${event.title}"?`,
+      eventId,
+    },
+  };
+}
+
+/* ------------------------------------------------------------- test -- */
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+interface Fixtures {
+  /** Requests that tried to leave localhost, or hit `/api/` without a stub. */
+  blocked: string[];
+  agent: AgentStub;
+}
+
+export const test = base.extend<Fixtures>({
+  blocked: [
+    async ({ context }, use) => {
+      const blocked: string[] = [];
+      await context.route("**/*", async (route) => {
+        const url = new URL(route.request().url());
+        if (!LOCAL_HOSTS.has(url.hostname)) {
+          blocked.push(`${route.request().method()} ${url.href}`);
+          await route.abort("blockedbyclient");
+          return;
+        }
+        // Fixture mode makes no API calls of its own; the agent turn is stubbed per page.
+        if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/family/")) {
+          blocked.push(`${route.request().method()} ${url.pathname} (unstubbed API call)`);
+          await route.fulfill({ status: 599, body: "" });
+          return;
+        }
+        await route.continue();
+      });
+      await use(blocked);
+      expect(blocked, "requests that left localhost or reached an unstubbed API").toEqual([]);
+    },
+    { auto: true },
+  ],
+  page: async ({ page }, use) => {
+    await page.clock.setFixedTime(FIXED_NOW);
+    await use(page);
+  },
+  agent: async ({ page }, use) => {
+    const stub = new AgentStub();
+    await stub.install(page);
+    await use(stub);
+    expect(stub.unscripted, "agent turns the test did not script").toBe(0);
+  },
+});
+
+export { expect };
+
+/* ---------------------------------------------------------- overflow -- */
+
+/**
+ * Everything that is cut off or scrolls sideways, as a list of descriptions.
+ *
+ *  - the document is wider than the viewport;
+ *  - any element below the page shell whose `overflow-x` is not `visible`
+ *    has content wider than itself (it scrolls sideways, or silently clips);
+ *  - any element sticks out past the left or right edge of the viewport and
+ *    nothing below the page shell clips it (the shell or the screen edge would).
+ *
+ * Exempt: the listed horizontal scrollers (and their contents), text that
+ * truncates visibly with `text-overflow: ellipsis`, form controls, and
+ * visually-hidden (1px) elements.
+ */
+export async function horizontalOverflow(page: Page, scrollers: readonly string[] = [".ph-chips"]): Promise<string[]> {
+  return page.evaluate((allowed) => {
+    const vw = window.innerWidth;
+    const problems: string[] = [];
+    const doc = document.documentElement;
+    if (doc.scrollWidth > vw) problems.push(`documentElement.scrollWidth ${doc.scrollWidth} > innerWidth ${vw}`);
+
+    const shell = new Set<Element | null>([
+      doc,
+      document.body,
+      document.getElementById("root"),
+      document.querySelector(".phone"),
+      document.querySelector(".shell"),
+    ]);
+    const scroller = allowed.join(", ");
+    const name = (el: Element) => {
+      const cls = typeof el.className === "string" && el.className.length > 0 ? `.${el.className.trim().split(/\s+/).join(".")}` : "";
+      const text = (el.textContent ?? "").trim().slice(0, 30);
+      return `<${el.tagName.toLowerCase()}${cls}> "${text}"`;
+    };
+    const exempt = (el: Element, r: DOMRect) =>
+      r.width <= 1 ||
+      el.matches("input, textarea, select") ||
+      (scroller.length > 0 && el.closest(scroller) !== null);
+
+    for (const el of Array.from(document.body.querySelectorAll("*"))) {
+      if (el.getClientRects().length === 0) continue;
+      const style = getComputedStyle(el);
+      if (style.visibility === "hidden") continue;
+      const r = el.getBoundingClientRect();
+      if ((r.width === 0 && r.height === 0) || exempt(el, r)) continue;
+
+      if (
+        !shell.has(el) &&
+        style.overflowX !== "visible" &&
+        style.textOverflow !== "ellipsis" &&
+        el.scrollWidth > el.clientWidth + 1
+      ) {
+        problems.push(`${name(el)} content is wider than the box (${el.scrollWidth} > ${el.clientWidth}, overflow-x ${style.overflowX})`);
+      }
+
+      if (r.right <= vw + 1 && r.left >= -1) continue;
+      let clipped = false;
+      for (let a = el.parentElement; a !== null && !shell.has(a); a = a.parentElement) {
+        if (getComputedStyle(a).overflowX !== "visible") {
+          clipped = true; // reported above as that ancestor's overflow
+          break;
+        }
+      }
+      if (!clipped) problems.push(`${name(el)} spans x ${Math.round(r.left)}..${Math.round(r.right)} of ${vw}`);
+    }
+    return problems;
+  }, scrollers);
+}
+
+/* ------------------------------------------------------------ geometry -- */
+
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export async function box(locator: Locator): Promise<Box> {
+  const b = await locator.boundingBox();
+  if (b === null) throw new Error(`no bounding box for ${locator.toString()}`);
+  return b;
+}
+
+export function overlaps(a: Box, b: Box): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+export async function viewportSize(page: Page): Promise<{ width: number; height: number }> {
+  return page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+}
+
+/* ------------------------------------------------- fake recogniser -- */
+
+export interface FakeSpeechControl {
+  startCalls: number;
+  stopCalls: number;
+  abortCalls: number;
+  /** Fire a result on the newest recogniser. */
+  say: (text: string, isFinal: boolean) => void;
+  /** Fire `end` on the newest recogniser. */
+  end: () => void;
+}
+
+declare global {
+  interface Window {
+    __fakeSpeech?: FakeSpeechControl;
+  }
+}
+
+/**
+ * Replaces BOTH `SpeechRecognition` and `webkitSpeechRecognition` (headless
+ * Chromium ships a native unprefixed one) with a scriptable fake, or removes
+ * both when `absent`. Install before the first navigation.
+ */
+export async function installFakeSpeech(page: Page, options: { absent?: boolean } = {}): Promise<void> {
+  await page.addInitScript((absent: boolean) => {
+    const names = ["SpeechRecognition", "webkitSpeechRecognition"] as const;
+    const target = window as unknown as Record<string, unknown>;
+    if (absent) {
+      for (const n of names) {
+        delete target[n];
+        if (target[n] !== undefined) Object.defineProperty(window, n, { value: undefined, configurable: true, writable: true });
+      }
+      return;
+    }
+
+    type Handler = ((event: Event) => void) | null;
+    const instances: FakeRecognition[] = [];
+    const control = {
+      startCalls: 0,
+      stopCalls: 0,
+      abortCalls: 0,
+      say(text: string, isFinal: boolean) {
+        instances[instances.length - 1]?.emitResult(text, isFinal);
+      },
+      end() {
+        instances[instances.length - 1]?.emitEnd();
+      },
+    };
+
+    class FakeRecognition {
+      continuous = false;
+      interimResults = false;
+      lang = "";
+      maxAlternatives = 1;
+      onstart: Handler = null;
+      onaudiostart: Handler = null;
+      onresult: Handler = null;
+      onnomatch: Handler = null;
+      onerror: Handler = null;
+      onend: Handler = null;
+      private ended = false;
+
+      constructor() {
+        instances.push(this);
+      }
+
+      start() {
+        control.startCalls += 1;
+        window.setTimeout(() => {
+          this.onstart?.(new Event("start"));
+          this.onaudiostart?.(new Event("audiostart"));
+        }, 0);
+      }
+
+      // Like a real engine: stop/abort are followed by `end`.
+      stop() {
+        control.stopCalls += 1;
+        window.setTimeout(() => this.emitEnd(), 0);
+      }
+
+      abort() {
+        control.abortCalls += 1;
+        window.setTimeout(() => this.emitEnd(), 0);
+      }
+
+      addEventListener() {}
+      removeEventListener() {}
+
+      emitResult(text: string, isFinal: boolean) {
+        const result = Object.assign([{ transcript: text, confidence: 0.9 }], { isFinal });
+        this.onresult?.(Object.assign(new Event("result"), { resultIndex: 0, results: [result] }));
+      }
+
+      emitEnd() {
+        if (this.ended) return;
+        this.ended = true;
+        this.onend?.(new Event("end"));
+      }
+    }
+
+    for (const n of names) {
+      Object.defineProperty(window, n, { value: FakeRecognition, configurable: true, writable: true });
+    }
+    Object.defineProperty(window, "__fakeSpeech", { value: control, configurable: true });
+  }, options.absent ?? false);
+}

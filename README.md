@@ -41,7 +41,33 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 # frontend
 cd frontend
 npm ci && npm run dev
+npx playwright install chromium && npm run test:e2e   # phone + kiosk smoke suite, fixture mode
 ```
+
+## Phone
+
+The same bundle serves two shells. The kitchen display is the default; a phone gets a
+chat-first shell (`frontend/src/phone/`): Ask is home, with today at a glance above the
+composer, and Agenda and Routines are one tap away.
+
+- **Which shell** is decided in `frontend/src/lib/surface.ts`: phone when the screen's short
+  side is 500 CSS px or less, or the window is narrower than 900px. Height is never part of
+  the rule, so an on-screen keyboard cannot flip the wall display. Pin a device with
+  `?surface=kiosk` or `?surface=phone` (remembered on that device); `?surface=auto` clears it.
+  A small wall panel (a 7" 800x480 screen, a cheap tablet in portrait) falls on the phone side
+  of that rule: load it once with `?surface=kiosk`.
+- **Phone CSS cannot reach the kiosk**: every selector in `frontend/src/phone/*.css` starts
+  with `.phone` or `html[data-surface="phone"]`, and the smoke suite fails on one that does not.
+- **Voice** is push-to-talk through the browser's own speech recognition, where the browser
+  has one. The browser sends the audio to its vendor's speech service (Google for Chrome,
+  Apple for Safari); Airhead never receives or stores audio, only the text, and the text
+  lands in the composer to be sent or fixed. The mic is offered in the demo realm only until
+  `"family"` is added to `VOICE_REALMS` in `frontend/src/phone/voicePolicy.ts`. The
+  keyboard's own dictation key works either way.
+- **Installable** from the browser menu (manifest and icons in `frontend/public/`; no
+  service worker, so no offline mode). Files in `public/` are not content-hashed but are
+  served with a one-year immutable cache, so every reference carries `?v=N`: bump it in
+  `index.html` and `manifest.json` when an icon or the manifest changes.
 
 ## Deploying your own
 
