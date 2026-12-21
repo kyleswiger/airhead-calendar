@@ -5,6 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#12141a" />
     <title>Airhead Calendar</title>
+    <meta name="description" content="Family calendar you can ask: add events, check today, plan the week." />
+    <!--
+      Install-to-home-screen metadata. Files in public/ are NOT content-hashed, yet the deploy
+      serves everything except index.html with `max-age=31536000, immutable`. So every reference
+      to a public/ file carries ?v=N (here and the icon `src` values in manifest.json). After
+      changing an icon or the manifest, bump N in both places or devices keep the old file.
+      PNGs are rendered from the SVGs by `node scripts/render-icons.mjs`.
+    -->
+    <link rel="manifest" href="/manifest.json?v=1" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg?v=1" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=1" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Airhead" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   </head>
   <body>
     <div id="root"></div>

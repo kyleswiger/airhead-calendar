@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Airhead Calendar app icon ("any" purpose): rounded dark tile, transparent corners.
+       Source for favicon, icon-192.png, icon-512.png and apple-touch-icon.png.
+       Re-render the PNGs with `node scripts/render-icons.mjs` from frontend/. -->
+  <rect width="512" height="512" rx="112" fill="#12141a"/>
+  <!-- Shifted so the visible artwork (page + bubble) is optically centred in the tile. -->
+  <g transform="translate(-32 -22)">
+    <!-- Calendar page: light sheet, amber header band, day grid with today marked. -->
+    <rect x="104" y="120" width="304" height="280" rx="40" fill="#f2f4f8"/>
+    <path d="M104 200V160a40 40 0 0 1 40-40h224a40 40 0 0 1 40 40v40z" fill="#e0af68"/>
+    <rect x="164" y="84" width="32" height="72" rx="16" fill="#f2f4f8" stroke="#12141a" stroke-width="14" paint-order="stroke"/>
+    <rect x="316" y="84" width="32" height="72" rx="16" fill="#f2f4f8" stroke="#12141a" stroke-width="14" paint-order="stroke"/>
+    <rect x="144" y="236" width="48" height="48" rx="10" fill="#e0af68"/>
+    <rect x="216" y="236" width="48" height="48" rx="10" fill="#8b93a7"/>
+    <rect x="288" y="236" width="48" height="48" rx="10" fill="#8b93a7"/>
+    <rect x="144" y="308" width="48" height="48" rx="10" fill="#8b93a7"/>
+    <!-- Ask accent: speech bubble over the page's lower-right corner. -->
+    <path d="M384 296a88 88 0 1 1-52 159l-42 17 14-44a88 88 0 0 1 80-132z" fill="#e0af68" stroke="#12141a" stroke-width="28" stroke-linejoin="round" paint-order="stroke"/>
+    <circle cx="350" cy="384" r="12" fill="#12141a"/>
+    <circle cx="384" cy="384" r="12" fill="#12141a"/>
+    <circle cx="418" cy="384" r="12" fill="#12141a"/>
+  </g>
+</svg>
