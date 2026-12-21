@@ -1,0 +1,43 @@
+/*
+ * Phone surface. Every selector in src/phone/*.css starts with `.phone` or
+ * `html[data-surface="phone"]`, so nothing here can reach the kitchen display.
+ *
+ * On the phone 1rem = 10px (at the browser's default size): the kiosk's
+ * rem-based components shrink in proportion, and its 4.5rem tap targets land
+ * at 45px.
+ */
+
+html[data-surface="phone"] {
+  font-size: 62.5%;
+}
+
+.phone {
+  /* Phone type scale. Inputs additionally use max(16px, ...) so iOS never zooms on focus. */
+  --ph-fs-xs: 1.3rem;
+  --ph-fs-sm: 1.5rem;
+  --ph-fs: 1.7rem;
+  --ph-fs-lg: 2rem;
+  --ph-fs-xl: 2.4rem;
+  /* Minimum tap target, 48px. */
+  --ph-tap: 4.8rem;
+  --ph-gap: 1.2rem;
+  --ph-pad: 1.6rem;
+  --ph-radius: 1.2rem;
+
+  /* The kiosk's tokens, re-pointed so reused kiosk components come out phone-sized. */
+  --fs-min: 1.5rem;
+  --fs-body: 1.7rem;
+  --fs-title: 2rem;
+
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--ph-fs);
+  line-height: 1.35;
+}
+
+.phone .ph-main {
+  flex: 1 1 auto;
+  min-height: 0;
+}
