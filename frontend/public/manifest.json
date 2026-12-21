@@ -1,0 +1,35 @@
+{
+  "name": "Airhead Calendar",
+  "short_name": "Airhead",
+  "description": "Family calendar you can ask: add events, check today, plan the week.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#12141a",
+  "theme_color": "#12141a",
+  "icons": [
+    { "src": "/icon-192.png?v=1", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png?v=1", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    {
+      "src": "/icon-maskable-512.png?v=1",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Ask the calendar",
+      "short_name": "Ask",
+      "url": "/?tab=ask",
+      "icons": [{ "src": "/icon-192.png?v=1", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Agenda",
+      "short_name": "Agenda",
+      "url": "/?tab=agenda",
+      "icons": [{ "src": "/icon-192.png?v=1", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}
