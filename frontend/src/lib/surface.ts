@@ -44,10 +44,19 @@ function readPin(): Surface | null {
 
 const pin: Surface | null = readPin();
 
+/**
+ * Read once, at load. A screen does not change size while a page is open (a
+ * rotation swaps the sides, the short one stays short), and reading it once
+ * means nothing that happens later can move the wall display onto this branch.
+ */
+const phoneSizedScreen: boolean = (() => {
+  const shortSide = Math.min(window.screen.width, window.screen.height);
+  return shortSide > 0 && shortSide <= PHONE_SHORT_SIDE_MAX;
+})();
+
 export function currentSurface(): Surface {
   if (pin !== null) return pin;
-  const shortSide = Math.min(window.screen.width, window.screen.height);
-  if (shortSide > 0 && shortSide <= PHONE_SHORT_SIDE_MAX) return "phone";
+  if (phoneSizedScreen) return "phone";
   return window.matchMedia(NARROW_QUERY).matches ? "phone" : "kiosk";
 }
 
