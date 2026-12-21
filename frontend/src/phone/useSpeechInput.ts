@@ -302,13 +302,16 @@ export function useSpeechInput({ onFinal, lang }: SpeechInputOptions): SpeechInp
     expectEnd(session);
   }, [finish, expectEnd]);
 
+  /** Immediate close: abort the engine, keep the words, say nothing. */
+  const cancel = useCallback(() => {
+    const session = sessionRef.current;
+    if (session) finish(session, { abort: true, deliver: true, error: null });
+  }, [finish]);
+
   // Close the mic when the page goes away or this component unmounts.
   useEffect(() => {
     mountedRef.current = true;
-    const closeNow = () => {
-      const session = sessionRef.current;
-      if (session) finish(session, { abort: true, deliver: true, error: null });
-    };
+    const closeNow = cancel;
     const onVisibility = () => {
       if (document.visibilityState === "hidden") closeNow();
     };
@@ -322,7 +325,7 @@ export function useSpeechInput({ onFinal, lang }: SpeechInputOptions): SpeechInp
       const session = sessionRef.current;
       if (session) finish(session, { abort: true, deliver: false });
     };
-  }, [finish]);
+  }, [finish, cancel]);
 
   // Microphone permission state, so a first-use prompt isn't mistaken for a dead engine.
   useEffect(() => {
@@ -350,7 +353,7 @@ export function useSpeechInput({ onFinal, lang }: SpeechInputOptions): SpeechInp
   }, [supported]);
 
   return useMemo(
-    () => ({ supported, listening, interim, error, start, stop }),
-    [supported, listening, interim, error, start, stop],
+    () => ({ supported, listening, interim, error, start, stop, cancel }),
+    [supported, listening, interim, error, start, stop, cancel],
   );
 }

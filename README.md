@@ -54,6 +54,8 @@ composer, and Agenda and Routines are one tap away.
   side is 500 CSS px or less, or the window is narrower than 900px. Height is never part of
   the rule, so an on-screen keyboard cannot flip the wall display. Pin a device with
   `?surface=kiosk` or `?surface=phone` (remembered on that device); `?surface=auto` clears it.
+  A small wall panel (a 7" 800x480 screen, a cheap tablet in portrait) falls on the phone side
+  of that rule: load it once with `?surface=kiosk`.
 - **Phone CSS cannot reach the kiosk**: every selector in `frontend/src/phone/*.css` starts
   with `.phone` or `html[data-surface="phone"]`, and the smoke suite fails on one that does not.
 - **Voice** is push-to-talk through the browser's own speech recognition, where the browser

@@ -103,6 +103,7 @@ export function PhoneApp({
             intro={
               <TodayGlance agenda={agenda} members={members} today={today} now={now} onOpenAgenda={toAgenda} />
             }
+            active={tab === "ask"}
             keyboardOpen={keyboardOpen}
             voice={voiceAllowed(realm)}
           />

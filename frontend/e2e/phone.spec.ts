@@ -267,6 +267,8 @@ for (const size of GATE_SIZES) {
       await composer(page).dispatchEvent("keydown", { key: "Enter", code: "Enter", bubbles: true });
       await page.locator(".ph-chat__composer").evaluate((form: HTMLFormElement) => form.requestSubmit());
       await expect(page.getByRole("alertdialog")).toBeVisible();
+      // Proving a request was NOT made needs a beat for a wrong one to arrive.
+      await page.waitForTimeout(250);
       expect(agent.requests).toHaveLength(1);
     });
   });
@@ -312,6 +314,8 @@ test("the gate survives a tab switch, and the Ask tab shows a badge meanwhile", 
   await tab(page, "Ask").tap();
   await expect(page.getByRole("alertdialog")).toBeVisible();
   await expect(page.getByRole("button", { name: "Keep it" })).toBeVisible();
+  // Back on Ask, focus is on the safe answer again, never the affirmative.
+  await expect(page.getByRole("button", { name: "Keep it" })).toBeFocused();
   await expect(tab(page, "Ask").locator(".ph-tab__badge")).toHaveCount(0);
   await expect(composer(page)).toBeDisabled();
   expect(agent.requests).toHaveLength(1);
@@ -420,6 +424,27 @@ test.describe("push-to-talk", () => {
     ]);
     await expect(composer(page)).toBeVisible();
     await expect(mic(page)).toHaveCount(0);
+  });
+
+  // The Ask panel stays mounted behind the other tabs, so its indicator would
+  // be out of sight: leaving Ask has to close the mic, not just hide the bar.
+  test("switching tabs while listening closes the mic", async ({ page, agent }) => {
+    await installFakeSpeech(page);
+    await open(page);
+    await mic(page).tap();
+    await expect(listening(page)).toBeVisible();
+    await page.evaluate(() => window.__fakeSpeech?.say("add soccer", false));
+
+    await tab(page, "Agenda").tap();
+    await expect(agendaPanel(page)).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__fakeSpeech?.abortCalls ?? 0)).toBeGreaterThan(0);
+
+    await tab(page, "Ask").tap();
+    await expect(listening(page)).toHaveCount(0);
+    await expect(mic(page)).toHaveAttribute("aria-pressed", "false");
+    // What was heard is kept for review, and nothing was sent.
+    await expect(composer(page)).toHaveValue("add soccer");
+    expect(agent.requests).toEqual([]);
   });
 
   test("a gate arriving while listening closes the mic", async ({ page, agent }) => {

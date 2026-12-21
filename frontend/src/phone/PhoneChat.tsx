@@ -45,7 +45,7 @@ function appendText(draft: string, text: string): string {
  * no focus trap, no Escape-to-close, and the composer is never focused for
  * the user (that would throw the keyboard over the today card).
  */
-export function PhoneChat({ chat, actor, actorId, members, intro, keyboardOpen, voice }: PhoneChatProps) {
+export function PhoneChat({ chat, actor, actorId, members, intro, active, keyboardOpen, voice }: PhoneChatProps) {
   const { entries, pending, busy, send, answer } = chat;
   const [draft, setDraft] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
@@ -66,9 +66,17 @@ export function PhoneChat({ chat, actor, actorId, members, intro, keyboardOpen, 
   }, []);
   const speech = useSpeechInput({ onFinal });
   const stopSpeech = useRef(speech.stop);
+  const cancelSpeech = useRef(speech.cancel);
   useEffect(() => {
     stopSpeech.current = speech.stop;
+    cancelSpeech.current = speech.cancel;
   });
+
+  // This panel stays mounted behind the other tabs. The mic may only be open
+  // while its indicator is on screen (PRD §12), so leaving Ask closes it at once.
+  useEffect(() => {
+    if (!active) cancelSpeech.current();
+  }, [active]);
 
   // A gate is the next thing to deal with; a live mic is not.
   const gateId = pending?.callId ?? null;
@@ -82,6 +90,17 @@ export function PhoneChat({ chat, actor, actorId, members, intro, keyboardOpen, 
   useEffect(() => {
     if (gateId !== null && gateEventId !== undefined) void recordEvent(`gate:${gateId}`, gateEventId);
   }, [gateId, gateEventId]);
+
+  // ConfirmGate focuses its safe answer when a gate opens, but a focus call on
+  // a hidden panel does nothing. Coming back to Ask with a gate still open puts
+  // focus where the gate would have: on the safe answer, never the affirmative.
+  const sectionRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!active || gateId === null) return;
+    const section = sectionRef.current;
+    if (section === null || section.contains(document.activeElement)) return;
+    section.querySelector<HTMLButtonElement>(".gate__btn--safe")?.focus();
+  }, [active, gateId]);
 
   const pin = useCallback(() => {
     const log = logRef.current;
@@ -202,7 +221,7 @@ export function PhoneChat({ chat, actor, actorId, members, intro, keyboardOpen, 
   const canSend = !busy && !gateOpen && draft.trim().length > 0;
 
   return (
-    <section className="ph-chat" aria-label="Ask the calendar">
+    <section className="ph-chat" aria-label="Ask the calendar" ref={sectionRef}>
       <div
         className="ph-chat__log"
         ref={logRef}

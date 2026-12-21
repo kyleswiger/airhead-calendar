@@ -51,6 +51,12 @@ export interface PhoneChatProps {
    * away as the conversation grows.
    */
   intro?: ReactNode;
+  /**
+   * The Ask tab is the one on screen. The chat stays mounted while hidden, so
+   * it has to be told: a mic left open behind another tab would be open with
+   * its indicator out of sight.
+   */
+  active: boolean;
   /** The on-screen keyboard is up (the shell works this out from the visual viewport). */
   keyboardOpen: boolean;
   /** Whether the push-to-talk mic may be offered at all (`voicePolicy.ts`). */
@@ -75,6 +81,12 @@ export interface SpeechInput {
   start: () => void;
   /** Close the mic. Idempotent. Any final text heard so far is still delivered. */
   stop: () => void;
+  /**
+   * Close the mic NOW, without waiting for the engine to wind down, and drop
+   * the indicator with it. For when the indicator is about to leave the screen.
+   * Idempotent. Text heard so far is still delivered.
+   */
+  cancel: () => void;
 }
 
 export interface SpeechInputOptions {
