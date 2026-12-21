@@ -13,7 +13,10 @@ import type { Surface } from "../phone/contract";
  * `?surface=kiosk` / `?surface=phone` pins the choice on this device (stored);
  * `?surface=auto` clears the pin.
  */
-const NARROW_QUERY = "(max-width: 899px)";
+// "Not at least 900px" rather than "max-width: 899px": a fractional viewport
+// (899.5px on a zoomed desktop) matches neither max-width: 899px nor min-width:
+// 900px, and would fall through to the kiosk by accident.
+const NARROW_QUERY = "not all and (min-width: 900px)";
 const PHONE_SHORT_SIDE_MAX = 500;
 const STORE_KEY = "airhead.surface";
 
@@ -56,4 +59,17 @@ function subscribe(onChange: () => void): () => void {
 
 export function useSurface(): Surface {
   return useSyncExternalStore(subscribe, currentSurface);
+}
+
+/**
+ * The web app manifest makes the site installable, which is right for a phone
+ * and wrong for the wall display: an install banner across the kitchen screen
+ * is a stray tap away from turning the kiosk into something else. Chromium
+ * asks first (`beforeinstallprompt`); on the kiosk the answer is no. Safari
+ * never prompts, and on a phone the browser's own prompt is left alone.
+ */
+export function guardInstallPrompt(): void {
+  window.addEventListener("beforeinstallprompt", (event) => {
+    if (currentSurface() === "kiosk") event.preventDefault();
+  });
 }
