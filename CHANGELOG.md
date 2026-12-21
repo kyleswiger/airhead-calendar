@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/kyleswiger/airhead-calendar/compare/v1.2.1...v1.3.0) (2026-12-21)
+
+
+### Features
+
+* **frontend:** phone surface with chat-first home, push-to-talk, agenda and install ([#38](https://github.com/kyleswiger/airhead-calendar/issues/38)) ([7ebafb7](https://github.com/kyleswiger/airhead-calendar/commit/7ebafb71b491eb27220748961e5413f886caf521))
+
 ## [1.2.1](https://github.com/kyleswiger/airhead-calendar/compare/v1.2.0...v1.2.1) (2026-12-20)
 
 
