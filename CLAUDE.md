@@ -9,6 +9,8 @@ Spec: `docs/PRD.md`; milestone contracts: `docs/M1-CONTRACT.md`, `docs/M2-CONTRA
   `agent/` (prompt, tool loop, tools), `repo/` (`sqlite.py` / `dynamo.py` behind `base.py`, `turns.py`),
   `routines/`, `domain.py`, `recurrence.py`, `handler.py` (Lambda entry `airhead.handler.handler`).
 - `frontend/` — Vite + React 19 + TS. `src/api.ts` picks real API vs bundled fixtures.
+  Two shells in one bundle: kiosk (`App.tsx` + `components/` + `index.css`) and phone (`src/phone/`),
+  chosen by `lib/surface.ts`. `public/` = manifest + icons. `e2e/` = Playwright smoke suite.
 - `infra/` — Terraform, single stack (S3+CloudFront site, DynamoDB, 2 Lambdas, HTTP API, Cognito, GitHub OIDC role).
 - `kiosk/` — placeholder README only (M5). `deploy.sh` — manual frontend ship from TF outputs.
 
@@ -23,6 +25,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 
 # frontend (cd frontend)
 npm ci && npm run typecheck && npm run build
+npx playwright install chromium && npm run test:e2e   # fixture mode, agent stubbed; builds + previews on :4173
 VITE_API_BASE=http://localhost:8000 npm run dev   # unset VITE_API_BASE = fixture mode
 
 # infra (cd infra)
@@ -30,7 +33,7 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
 ```
 
 ## CI/CD (`.github/workflows/`)
-- `ci.yml` (PR + push main): backend ruff/pytest on py3.13, frontend typecheck+build on node 22,
+- `ci.yml` (PR + push main): backend ruff/pytest on py3.13, frontend typecheck+build+Playwright smoke on node 22,
   terraform fmt/validate (TF 1.9.6, no creds).
 - `deploy.yml` (push to main, or `workflow_dispatch` = ship both): paths-filtered. Backend → builds
   once, `update-function-code` on `airhead-api` and `airhead-agent`. Frontend → resolves API URL /
@@ -79,4 +82,12 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
 - OIDC trust uses the immutable `sub` claim (`repo:kyleswiger@<id>/airhead-calendar@<id>:...`);
   see comments in `infra/github-actions.tf` before touching subject claims.
 - `.gitignore` ignores `.claude/` and `build/`; `deploy.sh` and CI both use `npm ci` — keep it that way.
+- The kiosk and the phone share one deployed bundle. Phone CSS lives only in `frontend/src/phone/*.css`
+  and every selector must start with `.phone` or `html[data-surface="phone"]` (e2e lints it); never
+  put phone rules in `index.css`. On the phone 1rem = 10px (root 62.5%), so inputs use `max(16px, …)`.
+- `lib/surface.ts` must never use viewport height (an on-screen keyboard would flip the wall display).
+  `?surface=kiosk` pins a device.
+- `frontend/public/` files are unhashed but deployed `immutable` for a year: bump `?v=N` in `index.html`
+  and `manifest.json` when one changes.
+- Voice realms: `frontend/src/phone/voicePolicy.ts` (demo only until the owner adds `family`).
 - Stacked PRs: delete the base branch on merge so GitHub retargets the child PR.
