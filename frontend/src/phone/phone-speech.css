@@ -1,0 +1,119 @@
+/*
+ * Push-to-talk mic button and its status bar (MicButton.tsx).
+ * Every selector starts with `.phone`, so none of this reaches the kitchen display.
+ */
+
+.phone .ph-mic {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ph-tap);
+  height: var(--ph-tap);
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface-hi);
+  color: var(--fg);
+  /* No selection callout or magnifier on a long press. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.phone .ph-mic:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.phone .ph-mic__icon {
+  width: 2.4rem;
+  height: 2.4rem;
+}
+
+/* Open mic: filled red with a stop square, so the state reads without the pulse. */
+.phone .ph-mic[data-listening] {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--bg);
+}
+
+.phone .ph-mic[data-listening]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  border: 2px solid var(--danger);
+  pointer-events: none;
+  animation: ph-mic-pulse 1.4s ease-out infinite;
+}
+
+@keyframes ph-mic-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------------ status bar -- */
+
+.phone .ph-mic-status {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.8rem var(--ph-pad);
+  border-radius: var(--ph-radius);
+  background: var(--surface-hi);
+  font-size: var(--ph-fs-sm);
+  line-height: 1.35;
+}
+
+.phone .ph-mic-status--live {
+  border: 1px solid var(--danger);
+}
+
+.phone .ph-mic-status__head {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  font-weight: 600;
+}
+
+.phone .ph-mic-status__dot {
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: ph-mic-blink 1.2s ease-in-out infinite;
+}
+
+@keyframes ph-mic-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Long dictation scrolls inside the bar instead of pushing the composer off-screen. */
+.phone .ph-mic-status__interim {
+  max-height: 6.8em;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
+
+.phone .ph-mic-status__note {
+  font-size: var(--ph-fs-xs);
+  color: var(--muted);
+}
+
+.phone .ph-mic-status--error {
+  border: 1px solid var(--warn);
+  color: var(--fg);
+}
