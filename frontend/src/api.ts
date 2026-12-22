@@ -112,8 +112,8 @@ function realmUrl(path: string): string {
   return `${baseUrl()}${realm === "family" ? "/family" : ""}${path}`;
 }
 
-async function headers(forceRefresh = false): Promise<Record<string, string>> {
-  const out: Record<string, string> = { Accept: "application/json", "X-Airhead-Member": actingMember };
+async function headers(forceRefresh = false, member = actingMember): Promise<Record<string, string>> {
+  const out: Record<string, string> = { Accept: "application/json", "X-Airhead-Member": member };
   if (realm === "family") out["Authorization"] = `Bearer ${await accessToken(forceRefresh)}`;
   return out;
 }
@@ -169,10 +169,14 @@ async function send(
   payload?: unknown,
   signal?: AbortSignal,
 ): Promise<unknown> {
+  // Who is acting is fixed when the request starts. The retry below can run
+  // seconds later, after the phone has been handed to someone else, and a write
+  // (a note above all) must not go out under the next person's name.
+  const member = actingMember;
   const attempt = async (forceRefresh: boolean): Promise<Response> => {
     let hdrs: Record<string, string>;
     try {
-      hdrs = await headers(forceRefresh);
+      hdrs = await headers(forceRefresh, member);
     } catch (err) {
       if (err instanceof AuthError && (err.code === "NotSignedIn" || err.code === "NotAuthorizedException")) {
         throw new SignedOutError();

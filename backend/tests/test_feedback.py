@@ -201,6 +201,20 @@ def test_failing_to_record_the_notification_is_not_an_error(
     assert note.feedback_id
 
 
+def test_a_network_error_recording_the_notification_is_not_an_error(
+    repo: Any, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Not a RepoError: botocore's connection errors are not wrapped by the repo.
+    def broken(_note: Any) -> None:
+        raise ConnectionError("endpoint unreachable")
+
+    monkeypatch.setattr(repo, "mark_notified", broken)
+    sns = FakeSns()
+    note = channel(repo, clock, sns).send("hi", sender=ALEX, source="form")
+    assert len(sns.published) == 1
+    assert note.notified is True
+
+
 def test_a_failed_store_raises_and_sends_nothing(
     repo: Any, clock: Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -326,6 +326,32 @@ test("closing mid-send: the result is there on reopening", async ({ page }) => {
   expect(api.count("POST", "/api/feedback")).toBe(1);
 });
 
+test("a retry after a rejected token is still sent as the person who wrote it", async ({ page }) => {
+  const api = await openFamily(page);
+  const [writer, next] = AGENDA.members;
+  if (writer === undefined || next === undefined) throw new Error("fixture needs two members");
+  // The gateway's own 401 (no error envelope) makes the client refresh its token and try once more.
+  await page.route("https://cognito-idp.us-east-1.amazonaws.com/", (route) =>
+    route.fulfill({ json: { AuthenticationResult: { AccessToken: "placeholder-access-2", ExpiresIn: 3600 } } }),
+  );
+  const held = deferred();
+  api.answerFeedback({ status: 401, json: { message: "Unauthorized" }, hold: held.promise });
+  api.answerFeedback(FEEDBACK_OK);
+
+  await openSheet(page);
+  await field(page).fill("From the first person");
+  await send(page).tap();
+  await expect(status(page)).toHaveText("Sending…");
+  await page.keyboard.press("Escape");
+  await actingAs(page).tap(); // The phone changes hands while the first attempt is in flight.
+  await expect(actingAs(page)).toHaveAccessibleName(new RegExp(`^Acting as ${next.displayName}\\.`));
+  held.release();
+
+  await expect.poll(() => api.count("POST", "/api/feedback")).toBe(2);
+  const members = api.requests.filter((r) => r.method === "POST").map((r) => r.headers["x-airhead-member"]);
+  expect(members).toEqual([writer.memberId, writer.memberId]);
+});
+
 test("a cancelled draft is kept for its writer and never shown to the next person", async ({ page }) => {
   await open(page);
   await openSheet(page);

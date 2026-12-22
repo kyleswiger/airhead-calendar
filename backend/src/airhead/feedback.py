@@ -24,7 +24,6 @@ from zoneinfo import ZoneInfo
 from airhead.api.budget import day_start
 from airhead.api.errors import InvalidRequest, TooManyRequests
 from airhead.domain import Member
-from airhead.repo.base import RepoError
 from airhead.repo.feedback import (
     Feedback,
     FeedbackRepo,
@@ -147,8 +146,10 @@ class FeedbackChannel:
             raise InvalidRequest(f"The note is too long; keep it under {MAX_TEXT} characters.")
 
         now = self.clock()
-        # Not atomic with the write below: concurrent requests can overshoot by a few,
-        # the same trade `airhead.api.budget` makes.
+        # Not atomic with the write below, the same trade `airhead.api.budget` makes:
+        # requests that arrive together can all pass the check, so a burst can
+        # overshoot by as many as the gateway lets through at once (its burst limit).
+        # The cap bounds a day, not a burst.
         used = self.repo.count_since(self.household_id, since=day_start(now, self.tz))
         if used >= FEEDBACK_DAILY_CAP:
             log.warning("feedback_cap_reached", extra={"used": used})
@@ -193,7 +194,12 @@ class FeedbackChannel:
             return False
         try:
             self.repo.mark_notified(note)
-        except RepoError:
-            # It was sent; only the record of that is missing.
-            log.warning("feedback_mark_notified_failed", extra={"feedback_id": note.feedback_id})
+        except Exception as exc:
+            # It was saved and sent; only the record of that is missing. Anything
+            # raised here (a repo error, or a network error boto does not wrap)
+            # would otherwise turn a delivered note into a 500 and invite a resend.
+            log.warning(
+                "feedback_mark_notified_failed",
+                extra={"feedback_id": note.feedback_id, "error_type": type(exc).__name__},
+            )
         return True
