@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/kyleswiger/airhead-calendar/compare/v1.3.0...v1.4.0) (2026-12-22)
+
+
+### Features
+
+* send feedback to the maintainer from the phone form or the agent ([#40](https://github.com/kyleswiger/airhead-calendar/issues/40)) ([af075ad](https://github.com/kyleswiger/airhead-calendar/commit/af075ad0f192bf853f5974341ed1e008d4afb1c2))
+
 ## [1.3.0](https://github.com/kyleswiger/airhead-calendar/compare/v1.2.1...v1.3.0) (2026-12-21)
 
 
