@@ -61,6 +61,16 @@ function Plain({ verb }: { verb?: string }) {
   );
 }
 
+/** A note the agent sent to the maintainer. Not a calendar change, so there is no event to look up. */
+export function NoteSent() {
+  return (
+    <p className="ph-change ph-change--plain">
+      <span aria-hidden="true">✓ </span>
+      Note sent
+    </p>
+  );
+}
+
 function Card({
   verb,
   row,

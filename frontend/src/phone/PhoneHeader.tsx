@@ -1,3 +1,5 @@
+import type { Ref } from "react";
+
 import { usingFixture, type Realm } from "../api";
 import { SessionControls } from "../components/SessionControls";
 import { StatusNote } from "../components/StatusNote";
@@ -14,6 +16,9 @@ interface PhoneHeaderProps {
   onExit?: () => void;
   stale: boolean;
   fetchedAt: number | null;
+  /** Opens the feedback form. Absent where feedback is not offered (`feedbackPolicy.ts`). */
+  onFeedback?: () => void;
+  feedbackRef?: Ref<HTMLButtonElement>;
 }
 
 /**
@@ -33,6 +38,8 @@ export function PhoneHeader({
   onExit,
   stale,
   fetchedAt,
+  onFeedback,
+  feedbackRef,
 }: PhoneHeaderProps) {
   return (
     <header className="ph-head">
@@ -58,6 +65,17 @@ export function PhoneHeader({
           fetchedAt={fetchedAt}
           now={now}
         />
+        {onFeedback !== undefined ? (
+          <button
+            type="button"
+            className="ph-head__feedback"
+            ref={feedbackRef}
+            aria-haspopup="dialog"
+            onClick={onFeedback}
+          >
+            Feedback
+          </button>
+        ) : null}
       </div>
     </header>
   );

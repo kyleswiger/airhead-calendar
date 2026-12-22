@@ -317,3 +317,18 @@ export interface CompleteRoutineBody {
   doneOn?: string;
   note?: string;
 }
+
+/* ------------------------------------------------------------ feedback -- */
+
+/** `POST /api/feedback` (`docs/FEEDBACK-CONTRACT.md`). Family realm only. */
+export interface FeedbackBody {
+  /** 1 to 2000 characters after trimming. */
+  text: string;
+  surface?: "phone" | "kiosk";
+}
+
+export interface FeedbackReceipt {
+  feedbackId: string;
+  /** An instant (UTC), never a household-local date. */
+  createdAt: string;
+}

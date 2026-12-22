@@ -1,0 +1,200 @@
+/*
+ * The feedback form: a sheet over the whole shell. `.phone` is sized to the
+ * visual viewport, so `inset: 0` here already means "above the keyboard".
+ * Every selector starts with `.phone`.
+ */
+
+.phone .ph-fb {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: var(--bg);
+  outline: none;
+}
+
+.phone .ph-fb__form {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top, 0px) var(--ph-edge-r) env(safe-area-inset-bottom, 0px) var(--ph-edge-l);
+}
+
+.phone .ph-fb__bar {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem;
+  padding: 0.4rem var(--ph-pad);
+  min-height: calc(var(--ph-tap) + 0.8rem);
+  border-bottom: 1px solid var(--line);
+}
+
+.phone .ph-fb__cancel {
+  grid-column: 1;
+  justify-self: start;
+  padding: 0 1.4rem;
+}
+
+.phone .ph-fb__title {
+  grid-column: 2;
+  font-size: var(--ph-fs-lg);
+  font-weight: 600;
+}
+
+.phone .ph-fb__send {
+  grid-column: 3;
+  justify-self: end;
+  min-width: 6.4rem;
+  min-height: var(--ph-tap);
+  padding: 0 1.4rem;
+  border-radius: 1rem;
+  font-size: var(--ph-fs);
+  font-weight: 600;
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.phone .ph-fb__send:disabled {
+  background: var(--surface-hi);
+  color: var(--muted);
+  cursor: default;
+}
+
+.phone .ph-fb__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  padding: 1.2rem var(--ph-pad);
+}
+
+/* Above the field, not below: an error has to be seen with the keyboard up. */
+.phone .ph-fb__status {
+  flex: none;
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+/* Out of the layout while it has nothing to say, but still in the a11y tree. */
+.phone .ph-fb__status:empty {
+  height: 0;
+  margin-bottom: -0.8rem;
+}
+
+.phone .ph-fb__status--failed {
+  padding: 0.8rem 1.2rem;
+  border-left: 4px solid var(--danger);
+  border-radius: 0.6rem;
+  background: var(--surface-hi);
+  color: var(--fg);
+}
+
+.phone .ph-fb__status--sent {
+  padding: 2.4rem 0 1.2rem;
+  font-size: var(--ph-fs-xl);
+  font-weight: 600;
+  color: var(--ok);
+  text-align: center;
+}
+
+.phone .ph-fb__about {
+  flex: none;
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+.phone .ph-fb__from {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.8rem;
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+.phone .ph-fb__from .member-tag__name {
+  font-size: var(--ph-fs-sm);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.phone .ph-fb__label {
+  flex: none;
+  font-size: var(--ph-fs-sm);
+  font-weight: 600;
+}
+
+/* max(16px, ...): iOS zooms the whole page when a focused field is under 16px. */
+.phone .ph-fb__field {
+  flex: 1 1 auto;
+  min-height: 7.2rem;
+  max-height: 28rem;
+  resize: none;
+  font: inherit;
+  font-size: max(16px, var(--ph-fs));
+  line-height: 1.4;
+  padding: 1.2rem 1.4rem;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--ph-radius);
+}
+
+.phone .ph-fb__field::placeholder {
+  color: var(--muted);
+}
+
+.phone .ph-fb__field:read-only {
+  opacity: 0.6;
+}
+
+.phone .ph-fb__hint {
+  flex: none;
+  min-height: 1.35em;
+  font-size: 1.4rem;
+  color: var(--muted);
+}
+
+/* On its side with the keyboard up a phone has ~150px left: the bar, who it
+   is from, and the field. The label stays for screen readers. */
+@media (max-height: 500px) {
+  .phone .ph-fb__body {
+    gap: 0.4rem;
+    padding-top: 0.6rem;
+    padding-bottom: 0.4rem;
+  }
+
+  .phone .ph-fb__status:empty {
+    margin-bottom: -0.4rem;
+  }
+
+  .phone .ph-fb__status--sent {
+    padding: 0.8rem 0;
+  }
+
+  .phone .ph-fb__about {
+    display: none;
+  }
+
+  .phone .ph-fb__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .phone .ph-fb__field {
+    min-height: 4.8rem;
+    padding: 0.8rem 1.2rem;
+  }
+
+  .phone .ph-fb__hint {
+    min-height: 0;
+  }
+}

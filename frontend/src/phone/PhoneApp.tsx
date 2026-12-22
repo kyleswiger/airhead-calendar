@@ -1,7 +1,11 @@
-import { useCallback, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { usingFixture } from "../api";
 import { RoutinesPanel } from "../components/RoutinesPanel";
 import type { PhoneAppProps, PhoneTab } from "./contract";
+import { forgetFeedbackNotes } from "./feedbackNotes";
+import { feedbackAllowed } from "./feedbackPolicy";
+import { FeedbackSheet } from "./FeedbackSheet";
 import { PhoneAgenda } from "./PhoneAgenda";
 import { PhoneChat } from "./PhoneChat";
 import { PhoneHeader } from "./PhoneHeader";
@@ -79,48 +83,83 @@ export function PhoneApp({
   const toAsk = useCallback(() => setTab("ask"), [setTab]);
   const toAgenda = useCallback(() => setTab("agenda"), [setTab]);
 
+  // The feedback form covers everything, so everything behind it is inert: a
+  // gate that is open, or that arrives meanwhile, can be neither answered nor
+  // given focus until the form is closed, and then it is exactly as it was.
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const feedbackButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  const openFeedback = useCallback(() => setFeedbackOpen(true), []);
+  const closeFeedback = useCallback(() => {
+    // Drops the keyboard; the Feedback button is hidden while it is up.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    returnFocus.current = true;
+    setFeedbackOpen(false);
+  }, []);
+  useEffect(() => {
+    if (feedbackOpen || keyboardOpen || !returnFocus.current) return;
+    returnFocus.current = false;
+    // Already claimed: PhoneChat puts focus on an open gate's safe answer.
+    if (document.activeElement !== document.body) return;
+    feedbackButton.current?.focus();
+  }, [feedbackOpen, keyboardOpen]);
+
+  const exit = useCallback(() => {
+    forgetFeedbackNotes();
+    onExit?.();
+  }, [onExit]);
+
   return (
     <div className="phone" data-keyboard={keyboardOpen ? "open" : undefined}>
-      <PhoneHeader
-        realm={realm}
-        today={today}
-        now={now}
-        members={agenda.data?.members ?? []}
-        actorId={actorId}
-        onActorChange={onActorChange}
-        {...(onExit !== undefined ? { onExit } : {})}
-        stale={agenda.stale}
-        fetchedAt={agenda.fetchedAt}
-      />
+      <div className="ph-shell" inert={feedbackOpen}>
+        <PhoneHeader
+          realm={realm}
+          today={today}
+          now={now}
+          members={agenda.data?.members ?? []}
+          actorId={actorId}
+          onActorChange={onActorChange}
+          {...(onExit !== undefined ? { onExit: exit } : {})}
+          stale={agenda.stale}
+          fetchedAt={agenda.fetchedAt}
+          {...(feedbackAllowed(realm, usingFixture)
+            ? { onFeedback: openFeedback, feedbackRef: feedbackButton }
+            : {})}
+        />
 
-      <main className="ph-main">
-        <div className="ph-panel ph-panel--ask" hidden={tab !== "ask"}>
-          <PhoneChat
-            chat={chat}
-            actor={members.get(actorId)}
-            actorId={actorId}
-            members={members}
-            intro={
-              <TodayGlance agenda={agenda} members={members} today={today} now={now} onOpenAgenda={toAgenda} />
-            }
-            active={tab === "ask"}
-            keyboardOpen={keyboardOpen}
-            voice={voiceAllowed(realm)}
-          />
-        </div>
-
-        <div className="ph-panel ph-panel--agenda" hidden={tab !== "agenda"}>
-          <PhoneAgenda agenda={agenda} members={members} today={today} onCompleteRoutine={onCompleteRoutine} />
-        </div>
-
-        {tab === "routines" ? (
-          <div className="ph-panel ph-panel--routines">
-            <RoutinesPanel routines={routines} members={members} today={today} onClose={toAsk} />
+        <main className="ph-main">
+          <div className="ph-panel ph-panel--ask" hidden={tab !== "ask"}>
+            <PhoneChat
+              chat={chat}
+              actor={members.get(actorId)}
+              actorId={actorId}
+              members={members}
+              intro={
+                <TodayGlance agenda={agenda} members={members} today={today} now={now} onOpenAgenda={toAgenda} />
+              }
+              active={tab === "ask" && !feedbackOpen}
+              keyboardOpen={keyboardOpen}
+              voice={voiceAllowed(realm)}
+            />
           </div>
-        ) : null}
-      </main>
 
-      <PhoneTabs tab={tab} onSelect={setTab} askPending={chat.pending !== null} askBusy={chat.busy} />
+          <div className="ph-panel ph-panel--agenda" hidden={tab !== "agenda"}>
+            <PhoneAgenda agenda={agenda} members={members} today={today} onCompleteRoutine={onCompleteRoutine} />
+          </div>
+
+          {tab === "routines" ? (
+            <div className="ph-panel ph-panel--routines">
+              <RoutinesPanel routines={routines} members={members} today={today} onClose={toAsk} />
+            </div>
+          ) : null}
+        </main>
+
+        <PhoneTabs tab={tab} onSelect={setTab} askPending={chat.pending !== null} askBusy={chat.busy} />
+      </div>
+
+      {feedbackOpen ? (
+        <FeedbackSheet actor={members.get(actorId)} actorId={actorId} onClose={closeFeedback} />
+      ) : null}
     </div>
   );
 }
