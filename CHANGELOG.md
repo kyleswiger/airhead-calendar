@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/kyleswiger/airhead-calendar/compare/v1.4.0...v1.5.0) (2026-12-22)
+
+
+### Features
+
+* import events from shared calendar links, PDFs and photos ([#42](https://github.com/kyleswiger/airhead-calendar/issues/42)) ([4e1bbfd](https://github.com/kyleswiger/airhead-calendar/commit/4e1bbfdb5ca347b9791894e58eebcaeb9281579e))
+
 ## [1.4.0](https://github.com/kyleswiger/airhead-calendar/compare/v1.3.0...v1.4.0) (2026-12-22)
 
 
