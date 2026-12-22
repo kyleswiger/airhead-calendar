@@ -147,8 +147,7 @@ variable: notes are stored and nothing is emailed. Read what is stored with:
 
 ```bash
 cd backend
-AIRHEAD_REPO_BACKEND=dynamodb AIRHEAD_TABLE=<table> \
-  .venv/bin/python -m airhead.admin list-feedback --household "$HH"
+.venv/bin/python -m airhead.admin list-feedback --household "$HH"   # newest first; shows whether each was emailed
 ```
 
 ## M1: the control plane
