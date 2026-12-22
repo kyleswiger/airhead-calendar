@@ -9,8 +9,8 @@ import {
 } from "react";
 
 import { ConfirmGate } from "../components/ConfirmGate";
-import { isApplied } from "../lib/agent";
-import { ChangeSummary } from "./ChangeSummary";
+import { isApplied, isNoteSent } from "../lib/agent";
+import { ChangeSummary, NoteSent } from "./ChangeSummary";
 import { recordEvent } from "./chatRecords";
 import type { PhoneChatProps } from "./contract";
 import { MicButton, MicStatus } from "./MicButton";
@@ -249,25 +249,29 @@ export function PhoneChat({ chat, actor, actorId, members, intro, active, keyboa
                 </div>
               );
             }
-            const applied = entry.actions
+            const done = entry.actions
               .map((action, index) => ({ action, index }))
-              .filter(({ action }) => isApplied(action));
+              .filter(({ action }) => isApplied(action) || isNoteSent(action));
             return (
               <div key={entry.id} className="ph-chat__turn">
                 <div className="ph-bubble ph-bubble--agent">
                   <p className="ph-bubble__text">{entry.text}</p>
                 </div>
-                {applied.length > 0 ? (
+                {done.length > 0 ? (
                   <div className="ph-change-list">
-                    {applied.map(({ action, index }) => (
-                      <ChangeSummary
-                        key={index}
-                        action={action}
-                        recordKey={`${entry.id}:${index}`}
-                        members={members}
-                        {...(entry.answered !== undefined ? { answered: entry.answered } : {})}
-                      />
-                    ))}
+                    {done.map(({ action, index }) =>
+                      isNoteSent(action) ? (
+                        <NoteSent key={index} />
+                      ) : (
+                        <ChangeSummary
+                          key={index}
+                          action={action}
+                          recordKey={`${entry.id}:${index}`}
+                          members={members}
+                          {...(entry.answered !== undefined ? { answered: entry.answered } : {})}
+                        />
+                      ),
+                    )}
                   </div>
                 ) : null}
               </div>

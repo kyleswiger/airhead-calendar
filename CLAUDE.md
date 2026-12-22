@@ -2,7 +2,7 @@
 
 Family calendar for a wall-mounted kitchen touchscreen: relevance tiers (work noise collapses to a
 busy band) + an agentic chat interface (Claude via Bedrock). Public repo, no deployment values committed.
-Spec: `docs/PRD.md`; milestone contracts: `docs/M1-CONTRACT.md`, `docs/M2-CONTRACT.md`, `docs/ROUTINES-CONTRACT.md`.
+Spec: `docs/PRD.md`; contracts: `docs/M1-CONTRACT.md`, `docs/M2-CONTRACT.md`, `docs/ROUTINES-CONTRACT.md`, `docs/FEEDBACK-CONTRACT.md`.
 
 ## Layout
 - `backend/` — Python 3.12+, FastAPI + Mangum. `src/airhead/`: `api/` (routes, `deps.py` = env Settings),
@@ -11,7 +11,8 @@ Spec: `docs/PRD.md`; milestone contracts: `docs/M1-CONTRACT.md`, `docs/M2-CONTRA
 - `frontend/` — Vite + React 19 + TS. `src/api.ts` picks real API vs bundled fixtures.
   Two shells in one bundle: kiosk (`App.tsx` + `components/` + `index.css`) and phone (`src/phone/`),
   chosen by `lib/surface.ts`. `public/` = manifest + icons. `e2e/` = Playwright smoke suite.
-- `infra/` — Terraform, single stack (S3+CloudFront site, DynamoDB, 2 Lambdas, HTTP API, Cognito, GitHub OIDC role).
+- `infra/` — Terraform, single stack (S3+CloudFront site, DynamoDB, 2 Lambdas, HTTP API, Cognito, SNS feedback topic,
+  GitHub OIDC role).
 - `kiosk/` — placeholder README only (M5). `deploy.sh` — manual frontend ship from TF outputs.
 
 ## Commands (lint/test/typecheck/validate mirror ci.yml)
@@ -53,7 +54,8 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
 - Lambda env (set only by `infra/lambda.tf`; names are the contract with `api/deps.py`):
   `AIRHEAD_TABLE`, `AIRHEAD_HOUSEHOLD_ID`, `AIRHEAD_TZ`, `AIRHEAD_LOG_LEVEL`, `AIRHEAD_REPO_BACKEND`,
   `AIRHEAD_AGENT_MODEL`, `AIRHEAD_AGENT_EFFORT`, `AIRHEAD_AGENT_MAX_TOKENS`,
-  `AIRHEAD_FAMILY_HOUSEHOLD_ID`, `AIRHEAD_COGNITO_CLIENT_ID`. Local-only: `AIRHEAD_SQLITE_PATH`.
+  `AIRHEAD_FAMILY_HOUSEHOLD_ID`, `AIRHEAD_COGNITO_CLIENT_ID`, `AIRHEAD_FEEDBACK_TOPIC_ARN`,
+  `AIRHEAD_FEEDBACK_OWNER_MEMBER_ID` (both optional to the code). Local-only: `AIRHEAD_SQLITE_PATH`.
 - Two realms, one app: `/api/*` = public demo (`hh_1`), `/family/api/*` = private household behind
   the Cognito JWT authorizer (`infra/cognito.tf`, `api.tf`). `deps.get_household_id` picks the realm
   and trusts only `requestContext.authorizer` claims, never a header. Family roster/users are data:
@@ -90,4 +92,9 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
 - `frontend/public/` files are unhashed but deployed `immutable` for a year: bump `?v=N` in `index.html`
   and `manifest.json` when one changes.
 - Voice realms: `frontend/src/phone/voicePolicy.ts` (demo only until the owner adds `family`).
+- Feedback (form + agent `send_feedback` tool) is family-realm only: the demo is public and the
+  feature sends email. It stores first and emails best-effort, so a missing topic or a failed
+  publish is silent by design; check `notified` with `python -m airhead.admin list-feedback`.
+  The recipient (`feedback_email`, `feedback_owner_member_id`) lives in tfvars, never in the repo.
+  Where the phone form shows: `frontend/src/phone/feedbackPolicy.ts` (family + fixture, never the public demo).
 - Stacked PRs: delete the base branch on merge so GitHub retargets the child PR.

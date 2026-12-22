@@ -21,6 +21,7 @@ import type {
   EstimateResponse,
   EventRow,
   EventStatus,
+  FeedbackReceipt,
   IntervalSource,
   Member,
   MemberRole,
@@ -415,6 +416,16 @@ export function parseEstimate(value: unknown): EstimateResponse {
     category: asString(value["category"]) ?? null,
     anchor: asOneOf(value["anchor"], ANCHORS, "elapsed"),
   };
+}
+
+/**
+ * Strict on the id: it is the only proof the note was stored, and a proxy's
+ * 200 page must never be reported to the person as "Sent".
+ */
+export function parseFeedbackReceipt(value: unknown): FeedbackReceipt {
+  const feedbackId = isRecord(value) ? asString(value["feedbackId"]) : undefined;
+  if (!isRecord(value) || feedbackId === undefined) throw new Error("Feedback response was missing feedbackId");
+  return { feedbackId, createdAt: asString(value["createdAt"]) ?? "" };
 }
 
 export interface ApiErrorShape {

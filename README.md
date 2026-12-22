@@ -124,6 +124,32 @@ for `family_session_days` (default 365). It only signs out when Cognito rejects 
 token; a network outage keeps the session. To sign out a lost or stolen device:
 `aws cognito-idp admin-user-global-sign-out --user-pool-id "$POOL" --username kitchen`.
 
+### Feedback
+
+Someone signed in to the family calendar can send a note to whoever looks after the
+deployment: from the **Feedback** form in the phone shell, or by asking the agent from the
+phone or the kitchen screen ("tell <name> the week view is too small", "ask <name> my
+questions from tonight"). The public demo has neither. Contract: `docs/FEEDBACK-CONTRACT.md`.
+
+Every note is saved in the family partition for a year and, once the infra is applied, emailed
+through an SNS topic. The household can send 20 a day. Set the recipient in the gitignored
+`infra/terraform.tfvars`, never in the repo:
+
+```hcl
+feedback_email           = "you@example.com"   # where notes are emailed
+feedback_owner_member_id = "mem_<name>"        # the recipient's roster id, so the agent knows them by name
+```
+
+Then `terraform apply` and click the confirmation link SNS mails to that address; nothing is
+delivered until you do. The email is plain text and names the family member who sent it, so
+use an inbox you are happy to see that in. The code works before the apply and without either
+variable: notes are stored and nothing is emailed. Read what is stored with:
+
+```bash
+cd backend
+.venv/bin/python -m airhead.admin list-feedback --household "$HH"   # newest first; shows whether each was emailed
+```
+
 ## M1: the control plane
 
 M1 adds the DynamoDB table, the `api` Lambda, and an API Gateway HTTP API. The Lambda ships

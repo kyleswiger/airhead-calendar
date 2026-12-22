@@ -16,9 +16,17 @@ import type { AgentAction, PendingConfirmation } from "../types";
  */
 const READ_TOOLS: ReadonlySet<string> = new Set(["get_agenda", "find_conflicts", "list_members"]);
 
+/** Sends a note to the maintainer. It changes nothing on the calendar. */
+const NOTE_TOOL = "send_feedback";
+
 /** The server's own word that the write landed. */
 export function isApplied(action: AgentAction): boolean {
-  return action.status === "ok" && !READ_TOOLS.has(action.tool);
+  return action.status === "ok" && action.tool !== NOTE_TOOL && !READ_TOOLS.has(action.tool);
+}
+
+/** The server's own word that a note to the maintainer was stored. */
+export function isNoteSent(action: AgentAction): boolean {
+  return action.status === "ok" && action.tool === NOTE_TOOL;
 }
 
 /** True when the day on screen is now out of date and must be re-fetched. */

@@ -211,7 +211,8 @@ resource "aws_iam_role_policy" "agent_bedrock" {
 }
 
 # The agent role has no route to an OAuth refresh token: no ssm:GetParameter at all,
-# no kms:Decrypt, and its only unusual grant is bedrock:InvokeModel* on one model.
+# no kms:Decrypt, and its only unusual grants are bedrock:InvokeModel* on one model
+# and sns:Publish on the one feedback topic (feedback.tf).
 # That is the half of PRD §13 M2 can prove. The other half - the sync role not being
 # able to invoke the model - is M3's to keep, and it stays true as long as its policy
 # names its own parameters and nothing under bedrock:*.

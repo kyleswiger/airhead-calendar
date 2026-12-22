@@ -39,6 +39,7 @@ import {
   parseApiError,
   parseCompletions,
   parseEstimate,
+  parseFeedbackReceipt,
   parseMember,
   parseRoutineEnvelope,
   parseRoutines,
@@ -53,6 +54,8 @@ import type {
   CreateRoutineBody,
   EstimateResponse,
   EventRow,
+  FeedbackBody,
+  FeedbackReceipt,
   Member,
   Routine,
   RoutinePatch,
@@ -109,8 +112,8 @@ function realmUrl(path: string): string {
   return `${baseUrl()}${realm === "family" ? "/family" : ""}${path}`;
 }
 
-async function headers(forceRefresh = false): Promise<Record<string, string>> {
-  const out: Record<string, string> = { Accept: "application/json", "X-Airhead-Member": actingMember };
+async function headers(forceRefresh = false, member = actingMember): Promise<Record<string, string>> {
+  const out: Record<string, string> = { Accept: "application/json", "X-Airhead-Member": member };
   if (realm === "family") out["Authorization"] = `Bearer ${await accessToken(forceRefresh)}`;
   return out;
 }
@@ -166,10 +169,14 @@ async function send(
   payload?: unknown,
   signal?: AbortSignal,
 ): Promise<unknown> {
+  // Who is acting is fixed when the request starts. The retry below can run
+  // seconds later, after the phone has been handed to someone else, and a write
+  // (a note above all) must not go out under the next person's name.
+  const member = actingMember;
   const attempt = async (forceRefresh: boolean): Promise<Response> => {
     let hdrs: Record<string, string>;
     try {
-      hdrs = await headers(forceRefresh);
+      hdrs = await headers(forceRefresh, member);
     } catch (err) {
       if (err instanceof AuthError && (err.code === "NotSignedIn" || err.code === "NotAuthorizedException")) {
         throw new SignedOutError();
@@ -435,4 +442,21 @@ export async function estimateRoutine(
   const body: { name: string; context?: string } = { name };
   if (context !== undefined && context.length > 0) body.context = context;
   return parseEstimate(await postJson(`${ROUTINES}/estimate`, body, signal));
+}
+
+/* ------------------------------------------------------------ feedback -- */
+
+const FIXTURE_FEEDBACK_MS = 400;
+
+/**
+ * A note to whoever looks after this deployment (`docs/FEEDBACK-CONTRACT.md`),
+ * from the acting member. The demo realm answers 403; the phone shell does not
+ * offer the form there at all. Fixture mode sends nothing, and the form says so.
+ */
+export async function sendFeedback(body: FeedbackBody, signal?: AbortSignal): Promise<FeedbackReceipt> {
+  if (usingFixture) {
+    await new Promise((resolve) => setTimeout(resolve, FIXTURE_FEEDBACK_MS));
+    return { feedbackId: "fb_fixture", createdAt: new Date().toISOString() };
+  }
+  return parseFeedbackReceipt(await postJson("/api/feedback", body, signal));
 }

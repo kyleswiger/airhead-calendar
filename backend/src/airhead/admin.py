@@ -6,6 +6,7 @@
     .venv/bin/python -m airhead.admin list-members --household hh_family
     .venv/bin/python -m airhead.admin move-event --from hh_1 --to hh_family \\
         --event evt_... --owner mem_kim
+    .venv/bin/python -m airhead.admin list-feedback --household hh_family --limit 20
 
 Real names go in as arguments, never into this repo (it is public). Runs with your own
 AWS credentials; the table name comes from AIRHEAD_TABLE (default `airhead`).
@@ -21,6 +22,7 @@ from datetime import UTC, datetime
 
 from airhead.domain import Member, MemberRole
 from airhead.repo.dynamo import DynamoEventRepo, DynamoMemberRepo
+from airhead.repo.feedback import DEFAULT_LIMIT, DynamoFeedbackRepo
 
 _MEMBER_ID = re.compile(r"^mem_[a-z0-9_]{1,40}$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -80,6 +82,24 @@ def _move_event(args: argparse.Namespace) -> int:
     return 0
 
 
+def _list_feedback(args: argparse.Namespace) -> int:
+    for note in DynamoFeedbackRepo().list_recent(args.household, limit=args.limit):
+        via = f"{note.source}/{note.surface or '-'}"
+        sent = "notified" if note.notified else "not-notified"
+        when = note.created_at.isoformat(timespec="seconds")
+        print(f"{when}\t{note.member_id}\t{via}\t{sent}")
+        for line in note.text.splitlines():
+            print(f"    {line}")
+    return 0
+
+
+def _positive_int(raw: str) -> int:
+    value = int(raw)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m airhead.admin", description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -102,6 +122,11 @@ def main(argv: list[str] | None = None) -> int:
     mv.add_argument("--event", required=True)
     mv.add_argument("--owner", required=True, help="owner member id in the target household")
     mv.set_defaults(fn=_move_event)
+
+    fb = sub.add_parser("list-feedback", help="print notes to the maintainer, newest first")
+    fb.add_argument("--household", required=True)
+    fb.add_argument("--limit", type=_positive_int, default=DEFAULT_LIMIT)
+    fb.set_defaults(fn=_list_feedback)
 
     args = parser.parse_args(argv)
     return int(args.fn(args))

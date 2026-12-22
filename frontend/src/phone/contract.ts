@@ -52,9 +52,10 @@ export interface PhoneChatProps {
    */
   intro?: ReactNode;
   /**
-   * The Ask tab is the one on screen. The chat stays mounted while hidden, so
-   * it has to be told: a mic left open behind another tab would be open with
-   * its indicator out of sight.
+   * The Ask tab is the one on screen, with nothing over it. The chat stays
+   * mounted while hidden or covered, so it has to be told: a mic left open
+   * behind another tab or the feedback form would be open with its indicator
+   * out of sight.
    */
   active: boolean;
   /** The on-screen keyboard is up (the shell works this out from the visual viewport). */

@@ -51,6 +51,28 @@ variable "family_session_days" {
   }
 }
 
+variable "feedback_email" {
+  description = "Where notes from the family are emailed (docs/FEEDBACK-CONTRACT.md). Set it in terraform.tfvars, never here: this repo is public. Empty = no subscription; notes are still stored and readable with `python -m airhead.admin list-feedback`. SNS mails a confirmation link to the address after the apply, and nothing is delivered until it is clicked."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.feedback_email == "" || can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.feedback_email))
+    error_message = "feedback_email must be empty or a single email address."
+  }
+}
+
+variable "feedback_owner_member_id" {
+  description = "Roster member id, in the family household, of the person who receives feedback. Lets the agent recognise \"tell <name> ...\" as a note for them. Empty = the agent calls them \"whoever looks after this calendar\". Must be a member id that exists (see `python -m airhead.admin list-members`); an unknown id is ignored."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.feedback_owner_member_id == "" || can(regex("^[A-Za-z0-9_-]+$", var.feedback_owner_member_id))
+    error_message = "feedback_owner_member_id must be empty or a member id (letters, digits, _ and -)."
+  }
+}
+
 variable "household_timezone" {
   description = "IANA zone the kitchen display renders in. Events store their originating zone; this is what 'today' means."
   type        = string

@@ -73,7 +73,7 @@ export interface TurnRequest {
 
 export interface TurnBody {
   reply?: string;
-  actions?: { tool: string; status: string; eventId?: string }[];
+  actions?: { tool: string; status: string; eventId?: string; detail?: string }[];
   pendingConfirmation?: { callId: string; tool: string; summary: string; eventId?: string };
 }
 
@@ -157,6 +157,135 @@ export function deleteGate(eventId: string, callId = "call_del_1"): TurnBody {
       eventId,
     },
   };
+}
+
+/* --------------------------------------------------------- API mode -- */
+
+export interface ApiRequest {
+  method: string;
+  path: string;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+/** One scripted answer to `POST …/api/feedback`. */
+export interface FeedbackAnswer {
+  status: number;
+  json: unknown;
+  hold?: Promise<void>;
+}
+
+export const FEEDBACK_OK: FeedbackAnswer = {
+  status: 201,
+  json: { feedbackId: "fb_0123456789ab", createdAt: "2026-09-30T12:44:00Z" },
+};
+
+/**
+ * The same built bundle, talking to a real API that is stubbed here.
+ *
+ * Vite inlines `VITE_API_BASE` as a plain string and everything downstream
+ * reads it at run time, so filling in that one empty string in the served
+ * script is exactly the build the deploy workflow makes. Nothing leaves the
+ * page: every API path is answered below, and an unknown one still trips the
+ * `blocked` guard. The agent turn is left to `AgentStub`.
+ */
+export class ApiMode {
+  readonly requests: ApiRequest[] = [];
+  /** Answers every agenda request with a 500, as when the connection is down. */
+  agendaDown = false;
+  private readonly feedback: FeedbackAnswer[] = [];
+
+  /** `family` starts signed in (a seeded session); `demo` starts on the launch screen. */
+  async install(page: Page, realm: "family" | "demo", baseURL: string): Promise<void> {
+    const origin = new URL(baseURL).origin;
+    await page.route("**/assets/*.js", async (route) => {
+      const response = await route.fetch();
+      const source = await response.text();
+      const inlined = 'VITE_API_BASE:""';
+      if (source.split(inlined).length !== 2) {
+        throw new Error("the bundle no longer inlines VITE_API_BASE the way ApiMode expects");
+      }
+      await route.fulfill({ response, body: source.replace(inlined, `VITE_API_BASE:${JSON.stringify(origin)}`) });
+    });
+    await page.route(/\/api\//, (route) => this.handle(route));
+    if (realm === "family") {
+      await page.addInitScript(
+        (expiresAt: number) => {
+          window.localStorage.setItem(
+            "airhead.session.v1",
+            JSON.stringify({
+              username: "placeholder",
+              region: "us-east-1",
+              clientId: "placeholder",
+              refreshToken: "placeholder-refresh",
+              accessToken: "placeholder-access",
+              expiresAt,
+            }),
+          );
+        },
+        FIXED_NOW.getTime() + DAY_MS,
+      );
+    }
+  }
+
+  answerFeedback(answer: FeedbackAnswer): this {
+    this.feedback.push(answer);
+    return this;
+  }
+
+  count(method: string, pathSuffix: string): number {
+    return this.requests.filter((r) => r.method === method && r.path.endsWith(pathSuffix)).length;
+  }
+
+  private async handle(route: Route): Promise<void> {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/api/agent/turn")) return route.fallback();
+    this.requests.push({
+      method: request.method(),
+      path,
+      headers: await request.allHeaders(),
+      body: request.postDataJSON() as unknown,
+    });
+    if (path === "/api/auth/config") {
+      return route.fulfill({ json: { familyLogin: false, region: null, clientId: null } });
+    }
+    if (/^(\/family)?\/api\/members$/.test(path)) return route.fulfill({ json: { members: AGENDA.members } });
+    if (/^(\/family)?\/api\/routines$/.test(path)) return route.fulfill({ json: { routines: [] } });
+    if (/^(\/family)?\/api\/agenda$/.test(path)) {
+      return this.agendaDown
+        ? route.fulfill({ status: 500, json: { error: { code: "internal", message: "Down" } } })
+        : route.fulfill({ json: AGENDA });
+    }
+    const event = /^(?:\/family)?\/api\/events\/([^/]+)$/.exec(path)?.[1];
+    if (event !== undefined && EVENTS[event] !== undefined) return route.fulfill({ json: EVENTS[event] });
+    if (path === "/family/api/feedback" && request.method() === "POST") {
+      const answer = this.feedback.shift();
+      if (answer !== undefined) {
+        if (answer.hold !== undefined) await answer.hold;
+        return route.fulfill({ status: answer.status, json: answer.json });
+      }
+    }
+    return route.fallback();
+  }
+}
+
+/* ------------------------------------------------- on-screen keyboard -- */
+
+/**
+ * What an on-screen keyboard does on iOS and on Chrome for Android: the
+ * *visual* viewport shrinks to `height` and the layout viewport stays put.
+ * `null` puts the keyboard away.
+ */
+export async function setVisualViewportHeight(page: Page, height: number | null): Promise<void> {
+  await page.evaluate((h) => {
+    const vv = window.visualViewport;
+    if (vv === null) throw new Error("no visualViewport");
+    // Shadows the prototype getter; deleting it brings the real value back.
+    if (h === null) Reflect.deleteProperty(vv, "height");
+    else Object.defineProperty(vv, "height", { configurable: true, get: () => h });
+    vv.dispatchEvent(new Event("resize"));
+  }, height);
 }
 
 /* ------------------------------------------------------------- test -- */
