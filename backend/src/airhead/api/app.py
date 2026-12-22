@@ -24,6 +24,7 @@ from fastapi import FastAPI, Query, Request, Response
 from fastapi import status as http_status
 
 from airhead.agenda import build_agenda
+from airhead.api import feedback as feedback_api
 from airhead.api import routines as routines_api
 from airhead.api.agent import router as agent_router
 from airhead.api.authz import (
@@ -256,6 +257,7 @@ app = FastAPI(
 install_error_handlers(app)
 app.include_router(agent_router)
 app.include_router(routines_api.router)
+app.include_router(feedback_api.router)
 
 
 FAMILY_PREFIX = "/family"

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 
 from airhead import admin
 from airhead.repo.dynamo import DynamoEventRepo, DynamoMemberRepo
+from airhead.repo.feedback import DynamoFeedbackRepo, Feedback
 from conftest import TEST_TABLE
 from fakes import make_event
 
@@ -82,3 +83,30 @@ def test_move_event_requires_target_member(table: Any) -> None:
         + ["--owner", "mem_nobody"]
     )
     assert rc == 1
+
+
+def test_list_feedback_newest_first(table: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    repo = DynamoFeedbackRepo()
+    now = datetime.now(UTC).replace(microsecond=0)
+    for i, extra in enumerate([{}, {"surface": "phone", "notified": True}, {"source": "agent"}]):
+        repo.put(
+            Feedback(
+                feedback_id=f"fb_{i}",
+                household_id="hh_f",
+                member_id="mem_kim",
+                text=f"note {i}\nsecond line",
+                created_at=now + timedelta(seconds=i),
+                **{"source": "form", **extra},
+            )
+        )
+    assert admin.main(["list-feedback", "--household", "hh_f", "--limit", "2"]) == 0
+    newest, middle = ((now + timedelta(seconds=i)).isoformat() for i in (2, 1))
+    assert capsys.readouterr().out == (
+        f"{newest}\tmem_kim\tagent/-\tnot-notified\n    note 2\n    second line\n"
+        f"{middle}\tmem_kim\tform/phone\tnotified\n    note 1\n    second line\n"
+    )
+
+
+def test_list_feedback_rejects_a_bad_limit(table: Any) -> None:
+    with pytest.raises(SystemExit):
+        admin.main(["list-feedback", "--household", "hh_f", "--limit", "0"])

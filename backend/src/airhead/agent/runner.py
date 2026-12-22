@@ -27,6 +27,7 @@ from airhead.agent.tools import (
     settle_confirmation,
 )
 from airhead.domain import Member
+from airhead.feedback import FeedbackChannel
 from airhead.history import compact_history, to_wire_content, to_wire_message
 from airhead.repo.base import EventRepo, MemberRepo, RoutineRepo
 
@@ -90,6 +91,8 @@ class AgentDeps:
     # Caps thinking *plus* visible text with thinking enabled. Sized for the thinking, not
     # for the two sentences the kitchen screen shows.
     max_tokens: int = 16000
+    # None on the public demo, which then has neither the tool nor the prompt section.
+    feedback: FeedbackChannel | None = None
 
 
 def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
@@ -103,6 +106,7 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
         now=request.now,
         tz=request.tz,
         confirm=request.confirm,
+        feedback=deps.feedback,
     )
 
     # An answered gate is settled *before* the model runs: the harness replays
@@ -131,9 +135,13 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
         deps.client,
         model=deps.model,
         max_tokens=deps.max_tokens,
-        # Roster only — no clock, no actor. Everything volatile is in the user
-        # turn above, which renders after the cache breakpoint.
-        system=build_system(roster),
+        # Roster and configuration only — no clock, no actor. Everything volatile is
+        # in the user turn above, which renders after the cache breakpoint.
+        system=build_system(
+            roster,
+            feedback=deps.feedback is not None,
+            maintainer_id=deps.feedback.owner_member_id if deps.feedback else None,
+        ),
         tools=build_tools(ctx),
         messages=messages,
         output_config={"effort": deps.effort},
