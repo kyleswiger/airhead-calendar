@@ -21,6 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from airhead.api import deps
 from airhead.api.app import app
+from airhead.repo.feedback import SqliteFeedbackRepo
 from airhead.repo.seed import HOUSEHOLD_ID, seed_household
 from airhead.repo.sqlite import SqliteEventRepo, SqliteMemberRepo, SqliteSourceRepo, connect
 
@@ -42,6 +43,7 @@ def main() -> None:
         SqliteMemberRepo(conn),
         SqliteSourceRepo(conn),
     )
+    feedback = SqliteFeedbackRepo(conn)
     seed_household(events, members, today=args.today)
 
     app.add_middleware(
@@ -54,6 +56,7 @@ def main() -> None:
     app.dependency_overrides[deps.get_event_repo] = lambda: events
     app.dependency_overrides[deps.get_member_repo] = lambda: members
     app.dependency_overrides[deps.get_source_repo] = lambda: sources
+    app.dependency_overrides[deps.get_feedback_repo] = lambda: feedback
 
     roster = ", ".join(m.member_id for m in members.list(HOUSEHOLD_ID))
     print(f"seeded {HOUSEHOLD_ID} week of {args.today} - members: {roster}")

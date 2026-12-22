@@ -21,7 +21,9 @@ from fastapi import Depends, Header, Request
 
 from airhead.api.errors import NotFound, Unauthorized
 from airhead.domain import Member
+from airhead.feedback import FeedbackChannel, FeedbackNotifier, SnsFeedbackNotifier
 from airhead.repo.base import EventRepo, MemberRepo, RoutineRepo, SourceRepo
+from airhead.repo.feedback import FeedbackRepo
 from airhead.repo.turns import TurnRepo
 
 log = logging.getLogger("airhead.api.deps")
@@ -82,6 +84,10 @@ class Settings:
     # Agent turns per household per local day; 0 switches the agent off for that realm.
     demo_daily_turns: int = DEFAULT_DEMO_DAILY_TURNS
     family_daily_turns: int = DEFAULT_FAMILY_DAILY_TURNS
+    # Both optional (docs/FEEDBACK-CONTRACT.md): no topic = notes are stored, not sent;
+    # no owner = the agent refers to the maintainer without a name.
+    feedback_topic_arn: str | None = None
+    feedback_owner_member_id: str | None = None
 
 
 @lru_cache(maxsize=1)
@@ -100,13 +106,16 @@ def get_settings() -> Settings:
         region=os.environ.get("AWS_REGION", "us-east-1"),
         demo_daily_turns=_env_int("AIRHEAD_DEMO_DAILY_TURNS", DEFAULT_DEMO_DAILY_TURNS),
         family_daily_turns=_env_int("AIRHEAD_FAMILY_DAILY_TURNS", DEFAULT_FAMILY_DAILY_TURNS),
+        feedback_topic_arn=os.environ.get("AIRHEAD_FEEDBACK_TOPIC_ARN") or None,
+        feedback_owner_member_id=os.environ.get("AIRHEAD_FEEDBACK_OWNER_MEMBER_ID") or None,
     )
 
 
 @lru_cache(maxsize=1)
-def _repos() -> tuple[EventRepo, MemberRepo, SourceRepo, TurnRepo, RoutineRepo]:
+def _repos() -> tuple[EventRepo, MemberRepo, SourceRepo, TurnRepo, RoutineRepo, FeedbackRepo]:
     settings = get_settings()
     if settings.backend == "sqlite":
+        from airhead.repo.feedback import SqliteFeedbackRepo
         from airhead.repo.sqlite import (
             SqliteEventRepo,
             SqliteMemberRepo,
@@ -123,6 +132,7 @@ def _repos() -> tuple[EventRepo, MemberRepo, SourceRepo, TurnRepo, RoutineRepo]:
             SqliteSourceRepo(conn),
             SqliteTurnRepo(conn),
             SqliteRoutineRepo(conn),
+            SqliteFeedbackRepo(conn),
         )
 
     # Imported lazily: this is the only line in the API package that pulls in boto3.
@@ -132,6 +142,7 @@ def _repos() -> tuple[EventRepo, MemberRepo, SourceRepo, TurnRepo, RoutineRepo]:
         DynamoRoutineRepo,
         DynamoSourceRepo,
     )
+    from airhead.repo.feedback import DynamoFeedbackRepo
     from airhead.repo.turns import DynamoTurnRepo
 
     table = settings.table_name
@@ -141,6 +152,7 @@ def _repos() -> tuple[EventRepo, MemberRepo, SourceRepo, TurnRepo, RoutineRepo]:
         DynamoSourceRepo(table),
         DynamoTurnRepo(table),
         DynamoRoutineRepo(table),
+        DynamoFeedbackRepo(table),
     )
 
 
@@ -230,6 +242,50 @@ def get_routine_repo() -> RoutineRepo:
     return _repos()[4]
 
 
+def get_feedback_repo() -> FeedbackRepo:
+    return _repos()[5]
+
+
+@lru_cache(maxsize=1)
+def _sns_notifier(topic_arn: str) -> FeedbackNotifier:
+    # Cached for its client, which warm invocations reuse.
+    return SnsFeedbackNotifier(topic_arn)
+
+
+def get_feedback_notifier() -> FeedbackNotifier | None:
+    topic_arn = get_settings().feedback_topic_arn
+    return _sns_notifier(topic_arn) if topic_arn else None
+
+
+def get_feedback_channel(
+    request: Request,
+    household_id: Annotated[str, Depends(get_household_id)],
+    demo: Annotated[bool, Depends(is_demo_realm)],
+    repo: Annotated[FeedbackRepo, Depends(get_feedback_repo)],
+    notifier: Annotated[FeedbackNotifier | None, Depends(get_feedback_notifier)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
+    tz: Annotated[str, Depends(get_tz)],
+) -> FeedbackChannel | None:
+    """How this request may reach the maintainer, or None on the public demo.
+
+    None is what keeps `send_feedback` out of the demo agent's tool list altogether; the
+    HTTP route refuses the demo before it gets here.
+    """
+    if demo:
+        return None
+    claims = verified_claims(request) or {}
+    return FeedbackChannel(
+        household_id=household_id,
+        repo=repo,
+        clock=clock,
+        tz=tz or "UTC",
+        notifier=notifier,
+        user_agent=request.headers.get("user-agent"),
+        cognito_sub=claims.get("sub"),
+        owner_member_id=get_settings().feedback_owner_member_id,
+    )
+
+
 @lru_cache(maxsize=1)
 def _anthropic_client() -> Any:
     """The Bedrock client (legacy InvokeModel path), built on first use and reused
@@ -272,6 +328,7 @@ def get_agent_deps(
     events: Annotated[EventRepo, Depends(get_event_repo)],
     members: Annotated[MemberRepo, Depends(get_member_repo)],
     routines: Annotated[RoutineRepo, Depends(get_routine_repo)],
+    feedback: Annotated[FeedbackChannel | None, Depends(get_feedback_channel)],
 ) -> Any:
     settings = get_settings()
     return runner.AgentDeps(
@@ -282,6 +339,7 @@ def get_agent_deps(
         model=settings.agent_model,
         effort=settings.agent_effort,
         max_tokens=settings.agent_max_tokens,
+        feedback=feedback,
     )
 
 

@@ -287,6 +287,19 @@ class TurnRequestIn(Wire):
         return self
 
 
+class FeedbackIn(Wire):
+    """The `POST /api/feedback` body. `text` carries no bounds here on purpose: they are
+    enforced once, in `airhead.feedback`, for the form and the agent alike."""
+
+    text: str
+    surface: Literal["phone", "kiosk"] | None = None
+
+
+class FeedbackOut(Wire):
+    feedback_id: str
+    created_at: dt.datetime
+
+
 class EventPatch(Wire):
     """Every field optional. `model_fields_set` distinguishes absent from explicit null."""
 
