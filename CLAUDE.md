@@ -96,4 +96,5 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
   feature sends email. It stores first and emails best-effort, so a missing topic or a failed
   publish is silent by design; check `notified` with `python -m airhead.admin list-feedback`.
   The recipient (`feedback_email`, `feedback_owner_member_id`) lives in tfvars, never in the repo.
+  Where the phone form shows: `frontend/src/phone/feedbackPolicy.ts` (family + fixture, never the public demo).
 - Stacked PRs: delete the base branch on merge so GitHub retargets the child PR.
