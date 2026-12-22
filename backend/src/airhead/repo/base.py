@@ -95,6 +95,14 @@ class EventRepo(Protocol):
         """Idempotent-upsert lookup for the sync path (GSI1)."""
         ...
 
+    def list_by_source(self, household_id: str, source_id: str) -> list[Event]:
+        """Everything one source produced, tombstones included, ordered by external id.
+
+        Reads an index, which DynamoDB updates a moment after the write: `get` is the
+        authority on an event that was only just written or deleted.
+        """
+        ...
+
 
 @runtime_checkable
 class MemberRepo(Protocol):

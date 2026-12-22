@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import { ApiError, postAgentTurn } from "../api";
-import { confirmMessage, hasAppliedWrite } from "../lib/agent";
+import { confirmMessage, hasAppliedWrite, startedImport } from "../lib/agent";
 import type { AgentAction, AgentConfirmAnswer, AgentTurnRequest, PendingConfirmation } from "../types";
 
 /**
@@ -33,8 +33,17 @@ export interface AnsweredGate {
   approved: boolean;
 }
 
+/** A calendar import started by a turn that said nothing, so it has no entry to hang on. */
+export interface SilentImport {
+  importId: string;
+  /** Id of the person's entry that asked for it. */
+  after: string;
+}
+
 export interface AgentChat {
   entries: readonly ChatEntry[];
+  /** For the phone's import card. The kitchen display has nothing to show for these. */
+  silentImports: readonly SilentImport[];
   /** The server's open gate. Answering it is the *only* way past it. */
   pending: PendingConfirmation | null;
   /** A turn is in flight. Opus 5 thinks before it answers; this can be seconds. */
@@ -87,6 +96,7 @@ function browserZone(): string {
 
 export function useAgentChat({ tz, onWrite }: Options): AgentChat {
   const [entries, setEntries] = useState<readonly ChatEntry[]>([]);
+  const [silentImports, setSilentImports] = useState<readonly SilentImport[]>([]);
   const [pending, setPending] = useState<PendingConfirmation | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -100,7 +110,8 @@ export function useAgentChat({ tz, onWrite }: Options): AgentChat {
       if (inFlight.current) return;
       inFlight.current = true;
       setBusy(true);
-      setEntries((prev) => [...prev, { id: nextId(), role: "you", text: message }]);
+      const asked = nextId();
+      setEntries((prev) => [...prev, { id: asked, role: "you", text: message }]);
       // The gate closes the moment it is answered, so a second tap on a stale
       // button cannot send the answer twice.
       setPending(null);
@@ -136,6 +147,12 @@ export function useAgentChat({ tz, onWrite }: Options): AgentChat {
             agentEntry.answered = answered;
           }
           setEntries((prev) => (turn.reply.length > 0 ? [...prev, agentEntry] : prev));
+          if (turn.reply.length === 0) {
+            const started = turn.actions.map(startedImport).filter((id) => id !== null);
+            if (started.length > 0) {
+              setSilentImports((prev) => [...prev, ...started.map((importId) => ({ importId, after: asked }))]);
+            }
+          }
           if (turn.pendingConfirmation !== undefined) setPending(turn.pendingConfirmation);
           // Re-fetch rather than splice in a row we made up: the point of the
           // whole feature is that the screen shows what the calendar holds.
@@ -175,5 +192,5 @@ export function useAgentChat({ tz, onWrite }: Options): AgentChat {
     [pending, runTurn],
   );
 
-  return { entries, pending, busy, send, answer };
+  return { entries, silentImports, pending, busy, send, answer };
 }

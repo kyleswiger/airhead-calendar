@@ -5,6 +5,8 @@
  */
 
 import { readFileSync } from "node:fs";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import { test as base, expect, type Locator, type Page, type Route } from "@playwright/test";
@@ -180,6 +182,25 @@ export const FEEDBACK_OK: FeedbackAnswer = {
   json: { feedbackId: "fb_0123456789ab", createdAt: "2026-09-30T12:44:00Z" },
 };
 
+/** One scripted answer to a calendar import route. */
+export interface ImportAnswer {
+  status?: number;
+  json: unknown;
+  hold?: Promise<void>;
+  /** The connection drops instead: the server may or may not have done it. */
+  drop?: boolean;
+}
+
+export const IMPORT_CONFIG = {
+  enabled: true,
+  maxUrls: 5,
+  maxFiles: 5,
+  maxPdfBytes: 8 * 1024 * 1024,
+  maxImageBytes: 3_500_000,
+  accept: ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif"],
+  dailyCap: 10,
+};
+
 /**
  * The same built bundle, talking to a real API that is stubbed here.
  *
@@ -194,6 +215,9 @@ export class ApiMode {
   /** Answers every agenda request with a 500, as when the connection is down. */
   agendaDown = false;
   private readonly feedback: FeedbackAnswer[] = [];
+  /** What `GET /api/imports/config` says. Not set up unless a test turns it on. */
+  importConfig: unknown = { ...IMPORT_CONFIG, enabled: false };
+  private readonly imports = new Map<string, ImportAnswer[]>();
 
   /** `family` starts signed in (a seeded session); `demo` starts on the launch screen. */
   async install(page: Page, realm: "family" | "demo", baseURL: string): Promise<void> {
@@ -233,6 +257,24 @@ export class ApiMode {
     return this;
   }
 
+  /**
+   * Script an import route, named from `/api/imports` on: `"POST "`,
+   * `"GET /imp_1"`, `"POST /imp_1/apply"`. Answers are given in order and the
+   * last one repeats (the phone polls). A route nobody scripted fails the test.
+   */
+  answerImport(route: string, ...answers: ImportAnswer[]): this {
+    this.imports.set(route, answers);
+    return this;
+  }
+
+  /** The import requests made so far, in order, named the same way. Config and list calls are left out. */
+  importCalls(): string[] {
+    return this.requests
+      .filter((r) => r.path.startsWith("/family/api/imports"))
+      .map((r) => `${r.method} ${r.path.slice("/family/api/imports".length)}`)
+      .filter((call) => call !== "GET /config" && call !== "GET ");
+  }
+
   count(method: string, pathSuffix: string): number {
     return this.requests.filter((r) => r.method === method && r.path.endsWith(pathSuffix)).length;
   }
@@ -259,6 +301,16 @@ export class ApiMode {
     }
     const event = /^(?:\/family)?\/api\/events\/([^/]+)$/.exec(path)?.[1];
     if (event !== undefined && EVENTS[event] !== undefined) return route.fulfill({ json: EVENTS[event] });
+    if (path === "/family/api/imports/config") return route.fulfill({ json: this.importConfig });
+    if (path.startsWith("/family/api/imports")) {
+      const script = this.imports.get(`${request.method()} ${path.slice("/family/api/imports".length)}`) ?? [];
+      const answer = script.length > 1 ? script.shift() : script[0];
+      if (answer !== undefined) {
+        if (answer.hold !== undefined) await answer.hold;
+        if (answer.drop === true) return route.abort("connectionreset");
+        return route.fulfill({ status: answer.status ?? 200, json: answer.json });
+      }
+    }
     if (path === "/family/api/feedback" && request.method() === "POST") {
       const answer = this.feedback.shift();
       if (answer !== undefined) {
@@ -267,6 +319,92 @@ export class ApiMode {
       }
     }
     return route.fallback();
+  }
+}
+
+/* ------------------------------------------------------ upload bucket -- */
+
+export interface FormPart {
+  name: string;
+  filename?: string;
+  contentType?: string;
+  data: Buffer;
+}
+
+export interface UploadedForm {
+  headers: IncomingHttpHeaders;
+  parts: FormPart[];
+}
+
+function parseForm(contentType: string, body: Buffer): FormPart[] {
+  const boundary = /boundary=(.+)$/.exec(contentType)?.[1];
+  if (boundary === undefined) throw new Error(`not a multipart form: ${contentType}`);
+  // latin1 keeps one character per byte, so offsets are byte offsets.
+  const text = body.toString("latin1");
+  return text
+    .split(`--${boundary}`)
+    .slice(1, -1)
+    .map((raw) => {
+      const split = raw.indexOf("\r\n\r\n");
+      const head = raw.slice(0, split);
+      const part: FormPart = {
+        name: /\bname="([^"]*)"/.exec(head)?.[1] ?? "",
+        data: Buffer.from(raw.slice(split + 4, -2), "latin1"),
+      };
+      const filename = /filename="([^"]*)"/.exec(head)?.[1];
+      if (filename !== undefined) part.filename = Buffer.from(filename, "latin1").toString("utf8");
+      const type = /Content-Type: (.+)/i.exec(head)?.[1];
+      if (type !== undefined) part.contentType = type.trim();
+      return part;
+    });
+}
+
+/**
+ * Stands in for the presigned S3 POST. A real server on another origin, not a
+ * route stub: the browser does not show file contents to Playwright, and what
+ * matters here is the bytes on the wire, their order, and the headers.
+ */
+export class UploadBucket {
+  readonly forms: UploadedForm[] = [];
+  /** Statuses for the next uploads, then 204 as S3 answers. */
+  readonly statuses: number[] = [];
+  /** Awaited before each answer. */
+  hold: Promise<void> | null = null;
+  private server: Server | null = null;
+  url = "";
+
+  async start(): Promise<void> {
+    const server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        const answer = async () => {
+          if (req.method === "POST") {
+            this.forms.push({
+              headers: req.headers,
+              parts: parseForm(req.headers["content-type"] ?? "", Buffer.concat(chunks)),
+            });
+          }
+          if (this.hold !== null) await this.hold;
+          // A preflight means the request carried a header it should not have: refuse it, as the bucket would.
+          res.writeHead(req.method === "POST" ? (this.statuses.shift() ?? 204) : 403, {
+            "Access-Control-Allow-Origin": "*",
+          });
+          res.end();
+        };
+        void answer();
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    this.server = server;
+    this.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/bucket`;
+  }
+
+  async stop(): Promise<void> {
+    const server = this.server;
+    if (server === null) return;
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }
 
@@ -296,6 +434,7 @@ interface Fixtures {
   /** Requests that tried to leave localhost, or hit `/api/` without a stub. */
   blocked: string[];
   agent: AgentStub;
+  bucket: UploadBucket;
 }
 
 export const test = base.extend<Fixtures>({
@@ -325,6 +464,13 @@ export const test = base.extend<Fixtures>({
   page: async ({ page }, use) => {
     await page.clock.setFixedTime(FIXED_NOW);
     await use(page);
+  },
+  // Playwright reads the fixtures it needs from this pattern: none.
+  bucket: async ({}, use) => {
+    const bucket = new UploadBucket();
+    await bucket.start();
+    await use(bucket);
+    await bucket.stop();
   },
   agent: async ({ page }, use) => {
     const stub = new AgentStub();

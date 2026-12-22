@@ -150,6 +150,34 @@ cd backend
 .venv/bin/python -m airhead.admin list-feedback --household "$HH"   # newest first; shows whether each was emailed
 ```
 
+### Calendar import
+
+Someone signed in to the family calendar can show Airhead a shared calendar and have the
+events pre-filled: a school-year calendar, a team schedule, a concert list. On the phone,
+attach photos or PDFs in the chat and say who it is for ("<name> is in 4th grade at the
+elementary school, orchestra and chess club, this year and next"); or paste a link in chat on the phone or the
+kitchen screen. A background job reads it, usually in a minute or two, and the phone shows the
+proposed events to tick or untick. Nothing reaches the calendar until an adult approves the
+list, and a whole import can be undone afterwards. The public demo has none of this.
+Contract: `docs/IMPORT-CONTRACT.md`.
+
+What it reads: web pages, PDFs, images, public Google Drive / Docs / Sheets files and public
+calendar feeds. It fetches only `https` addresses on the public internet, and it does not try
+to get around a site that refuses automated readers: it says so and asks for the document's own
+link, a PDF or a screenshot instead. Uploaded files sit in a private bucket for at most a day
+and are deleted when the job finishes. The household can run 10 imports a day.
+
+It needs infrastructure the other features do not: an upload bucket and a third Lambda for the
+long-running read (`infra/imports.tf`). Until `terraform apply` has created them the feature is
+simply off: no attach button, no agent tool. After the apply, re-run the Deploy workflow once so
+the new function gets the current code; every later merge updates it with the others.
+
+```bash
+./backend/build-lambda.sh
+cd infra && terraform apply      # adds the bucket, the import function and their grants
+gh workflow run deploy.yml       # ships the code to the new function
+```
+
 ## M1: the control plane
 
 M1 adds the DynamoDB table, the `api` Lambda, and an API Gateway HTTP API. The Lambda ships

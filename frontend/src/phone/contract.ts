@@ -15,7 +15,8 @@ import type { AgendaState } from "../hooks/useAgenda";
 import type { AgentChat } from "../hooks/useAgentChat";
 import type { RoutinesState } from "../hooks/useRoutines";
 import type { MemberIndex } from "../lib/agenda";
-import type { Member } from "../types";
+import type { ImportConfig, Member } from "../types";
+import type { ImportItem } from "./importJobs";
 
 export type Surface = "phone" | "kiosk";
 
@@ -40,6 +41,17 @@ export interface PhoneAppProps {
   onCompleteRoutine: (routineId: string) => void;
 }
 
+/** Calendar import as the conversation sees it (`importJobs.ts` does the work). */
+export interface PhoneImports {
+  /** Imports may be shown at all (`importPolicy.ts`). */
+  allowed: boolean;
+  /** Set when a new one may be started from here; its limits. Null hides every way in. */
+  offered: ImportConfig | null;
+  items: ReadonlyMap<string, ImportItem>;
+  /** Opens the review sheet for `ImportItem.key`. */
+  onReview: (key: string) => void;
+}
+
 export interface PhoneChatProps {
   chat: AgentChat;
   actor: Member | undefined;
@@ -62,6 +74,7 @@ export interface PhoneChatProps {
   keyboardOpen: boolean;
   /** Whether the push-to-talk mic may be offered at all (`voicePolicy.ts`). */
   voice: boolean;
+  imports: PhoneImports;
 }
 
 /**

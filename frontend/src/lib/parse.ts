@@ -16,12 +16,20 @@ import type {
   AgentAction,
   AgentTurnResponse,
   AgentUsage,
+  ApplyImportResult,
   BusyRow,
+  CalendarImport,
   Completion,
+  CreatedImport,
   EstimateResponse,
   EventRow,
   EventStatus,
   FeedbackReceipt,
+  ImportConfig,
+  ImportDraft,
+  ImportSource,
+  ImportStatus,
+  ImportUpload,
   IntervalSource,
   Member,
   MemberRole,
@@ -32,6 +40,7 @@ import type {
   Tier,
   TierSource,
   TimedEventRow,
+  UndoImportResult,
   Visibility,
 } from "../types";
 
@@ -426,6 +435,174 @@ export function parseFeedbackReceipt(value: unknown): FeedbackReceipt {
   const feedbackId = isRecord(value) ? asString(value["feedbackId"]) : undefined;
   if (!isRecord(value) || feedbackId === undefined) throw new Error("Feedback response was missing feedbackId");
   return { feedbackId, createdAt: asString(value["createdAt"]) ?? "" };
+}
+
+/* ------------------------------------------------------------- imports -- */
+
+const IMPORT_STATUSES: readonly ImportStatus[] = [
+  "awaiting_upload",
+  "queued",
+  "reading",
+  "ready",
+  "failed",
+  "applied",
+  "discarded",
+];
+const SOURCE_STATUSES: readonly ImportSource["status"][] = ["pending", "ok", "failed", "skipped"];
+const CONFIDENCES: readonly ImportDraft["confidence"][] = ["high", "medium", "low"];
+
+/** Anything unexpected reads as "not set up", which hides the feature. */
+export function parseImportConfig(value: unknown): ImportConfig {
+  const v = isRecord(value) ? value : {};
+  return {
+    enabled: v["enabled"] === true,
+    maxUrls: asCount(v["maxUrls"]) ?? 0,
+    maxFiles: asCount(v["maxFiles"]) ?? 0,
+    maxPdfBytes: asCount(v["maxPdfBytes"]) ?? 0,
+    maxImageBytes: asCount(v["maxImageBytes"]) ?? 0,
+    accept: asStringArray(v["accept"]),
+    dailyCap: asCount(v["dailyCap"]) ?? 0,
+  };
+}
+
+function parseImportSource(value: unknown): ImportSource | null {
+  if (!isRecord(value)) return null;
+  const label = asString(value["label"]);
+  if (label === undefined) return null;
+  const source: ImportSource = {
+    kind: value["kind"] === "url" ? "url" : "file",
+    label,
+    status: asOneOf(value["status"], SOURCE_STATUSES, "pending"),
+  };
+  const detail = asString(value["detail"]);
+  if (detail !== undefined) source.detail = detail;
+  return source;
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const CLOCK = /^\d{2}:\d{2}/;
+
+function parseImportDraft(value: unknown): ImportDraft | null {
+  if (!isRecord(value)) return null;
+  const draftId = asString(value["draftId"]);
+  const title = asString(value["title"]);
+  const startDate = asString(value["startDate"]);
+  if (draftId === undefined || title === undefined || startDate === undefined) return null;
+  if (!ISO_DATE.test(startDate)) return null;
+  const draft: ImportDraft = {
+    draftId,
+    title,
+    startDate,
+    allDay: asBoolean(value["allDay"], false),
+    involves: asStringArray(value["involves"]),
+    tier: asOneOf(value["tier"], TIERS, "T2"),
+    confidence: asOneOf(value["confidence"], CONFIDENCES, "high"),
+    selectedByDefault: asBoolean(value["selectedByDefault"], false),
+  };
+  const endDate = asString(value["endDate"]);
+  if (endDate !== undefined && ISO_DATE.test(endDate)) draft.endDate = endDate;
+  for (const key of ["startTime", "endTime"] as const) {
+    const clock = asString(value[key]);
+    if (clock !== undefined && CLOCK.test(clock)) draft[key] = clock.slice(0, 5);
+  }
+  for (const key of ["location", "sourceLabel", "note", "duplicateOfEventId", "eventId"] as const) {
+    const text = asString(value[key]);
+    if (text !== undefined && text.length > 0) draft[key] = text;
+  }
+  return draft;
+}
+
+/** Strict on id and status: everything the phone does next depends on both. */
+export function parseImport(value: unknown): CalendarImport {
+  if (!isRecord(value)) throw new Error("Import response was not an object");
+  const importId = asString(value["importId"]);
+  const status = IMPORT_STATUSES.find((s) => s === value["status"]);
+  if (importId === undefined || status === undefined) throw new Error("Import response was missing importId or status");
+  const counts = isRecord(value["counts"]) ? value["counts"] : {};
+  const sources = value["sources"];
+  const drafts = value["drafts"];
+  const out: CalendarImport = {
+    importId,
+    status,
+    createdAt: asString(value["createdAt"]) ?? "",
+    updatedAt: asString(value["updatedAt"]) ?? "",
+    createdBy: asString(value["createdBy"]) ?? "",
+    note: asString(value["note"]) ?? "",
+    sources: Array.isArray(sources)
+      ? sources.map(parseImportSource).filter((s): s is ImportSource => s !== null)
+      : [],
+    counts: { drafts: asCount(counts["drafts"]) ?? 0, applied: asCount(counts["applied"]) ?? 0 },
+  };
+  const forMemberId = asString(value["forMemberId"]);
+  if (forMemberId !== undefined) out.forMemberId = forMemberId;
+  const summary = asString(value["summary"]);
+  if (summary !== undefined && summary.length > 0) out.summary = summary;
+  const error = parseApiError(value);
+  if (error !== null) out.error = error;
+  if (Array.isArray(drafts)) {
+    out.drafts = drafts.map(parseImportDraft).filter((d): d is ImportDraft => d !== null);
+  }
+  return out;
+}
+
+/** `{import: ...}`, the envelope every write answers with. */
+export function parseImportEnvelope(value: unknown): CalendarImport {
+  return parseImport(isRecord(value) ? value["import"] : undefined);
+}
+
+/** A malformed entry is dropped: the list only offers things to open. */
+export function parseImports(value: unknown): CalendarImport[] {
+  const raw = isRecord(value) ? value["imports"] : undefined;
+  if (!Array.isArray(raw)) return [];
+  const out: CalendarImport[] = [];
+  for (const entry of raw) {
+    try {
+      out.push(parseImport(entry));
+    } catch {
+      // Not something this version understands.
+    }
+  }
+  return out;
+}
+
+function parseImportUpload(value: unknown): ImportUpload | null {
+  if (!isRecord(value) || !isRecord(value["fields"])) return null;
+  const fileId = asCount(value["fileId"]);
+  const url = asString(value["url"]);
+  if (fileId === undefined || url === undefined) return null;
+  const fields: Record<string, string> = {};
+  for (const [name, field] of Object.entries(value["fields"])) {
+    if (typeof field === "string") fields[name] = field;
+  }
+  return { fileId, url, fields };
+}
+
+export function parseCreatedImport(value: unknown): CreatedImport {
+  const raw = isRecord(value) ? value["uploads"] : undefined;
+  return {
+    import: parseImportEnvelope(value),
+    uploads: Array.isArray(raw)
+      ? raw.map(parseImportUpload).filter((u): u is ImportUpload => u !== null)
+      : [],
+  };
+}
+
+export function parseApplyImport(value: unknown): ApplyImportResult {
+  const v = isRecord(value) ? value : {};
+  return {
+    import: parseImportEnvelope(value),
+    created: asCount(v["created"]) ?? 0,
+    skipped: asCount(v["skipped"]) ?? 0,
+    eventIds: asStringArray(v["eventIds"]),
+  };
+}
+
+/** Strict on `remaining`: a missing one must not read as "all gone". */
+export function parseUndoImport(value: unknown): UndoImportResult {
+  const v = isRecord(value) ? value : {};
+  const remaining = asCount(v["remaining"]);
+  if (remaining === undefined) throw new Error("Undo response was missing remaining");
+  return { import: parseImportEnvelope(value), removed: asCount(v["removed"]) ?? 0, remaining };
 }
 
 export interface ApiErrorShape {

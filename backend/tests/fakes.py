@@ -71,6 +71,14 @@ class InMemoryEventRepo:
                 return copy.deepcopy(event)
         return None
 
+    def list_by_source(self, household_id: str, source_id: str) -> list[Event]:
+        hits = [
+            copy.deepcopy(e)
+            for e in self._events.values()
+            if e.household_id == household_id and e.source.source_id == source_id
+        ]
+        return sorted(hits, key=lambda e: (e.source.external_id or "", e.event_id))
+
 
 class InMemoryMemberRepo:
     def __init__(self, members: list[Member] | None = None) -> None:

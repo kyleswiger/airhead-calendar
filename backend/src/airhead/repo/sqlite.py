@@ -330,6 +330,15 @@ class SqliteEventRepo(_SqliteRepo):
             ).fetchone()
         return _row_to_event(row) if row else None
 
+    def list_by_source(self, household_id: str, source_id: str) -> list[Event]:
+        with _translate():
+            rows = self.conn.execute(
+                "SELECT * FROM events WHERE source_id = ? AND household_id = ? "
+                "AND external_id IS NOT NULL ORDER BY external_id, event_id",
+                (source_id, household_id),
+            ).fetchall()
+        return [_row_to_event(r) for r in rows]
+
 
 class SqliteRoutineRepo(_SqliteRepo):
     def get(self, household_id: str, routine_id: str) -> Routine | None:

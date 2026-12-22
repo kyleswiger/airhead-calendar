@@ -37,28 +37,54 @@ import {
   parseAgenda,
   parseAgentTurn,
   parseApiError,
+  parseApplyImport,
   parseCompletions,
+  parseCreatedImport,
   parseEstimate,
   parseFeedbackReceipt,
+  parseImport,
+  parseImportConfig,
+  parseImportEnvelope,
+  parseImports,
   parseMember,
   parseRoutineEnvelope,
   parseRoutines,
   parseRow,
+  parseUndoImport,
 } from "./lib/parse";
+import {
+  FIXTURE_IMPORT_CONFIG,
+  fixtureApplyImport,
+  fixtureCreateImport,
+  fixtureDiscardImport,
+  fixtureGetImport,
+  fixtureImportedEvents,
+  fixtureListImports,
+  fixtureStartImport,
+  fixtureUndoImport,
+  fixtureUploadFile,
+} from "./phone/importFixture";
 import type {
   AgendaResponse,
   AgentTurnRequest,
   AgentTurnResponse,
+  ApplyImportResult,
+  CalendarImport,
   Completion,
   CompleteRoutineBody,
+  CreatedImport,
+  CreateImportBody,
   CreateRoutineBody,
   EstimateResponse,
   EventRow,
   FeedbackBody,
   FeedbackReceipt,
+  ImportConfig,
+  ImportUpload,
   Member,
   Routine,
   RoutinePatch,
+  UndoImportResult,
 } from "./types";
 import { isEventRow } from "./types";
 
@@ -168,11 +194,12 @@ async function send(
   path: string,
   payload?: unknown,
   signal?: AbortSignal,
-): Promise<unknown> {
   // Who is acting is fixed when the request starts. The retry below can run
   // seconds later, after the phone has been handed to someone else, and a write
-  // (a note above all) must not go out under the next person's name.
-  const member = actingMember;
+  // (a note above all) must not go out under the next person's name. A write
+  // made of several requests passes the member it started with.
+  member = actingMember,
+): Promise<unknown> {
   const attempt = async (forceRefresh: boolean): Promise<Response> => {
     let hdrs: Record<string, string>;
     try {
@@ -271,10 +298,11 @@ function fixtureAgenda(): AgendaResponse {
   const today = todayIsoDate();
   const agenda = rebaseAgenda(FIXTURE_AGENDA, today);
   const days = agenda.days.map((day) => ({ ...day, rows: [...day.rows] }));
-  for (const due of fixtureDueEvents(today)) {
-    let day = days.find((d) => d.date === due.startLocal);
+  for (const due of [...fixtureDueEvents(today), ...fixtureImportedEvents(today)]) {
+    const date = due.startLocal.slice(0, 10);
+    let day = days.find((d) => d.date === date);
     if (day === undefined) {
-      day = { date: due.startLocal, rows: [] };
+      day = { date, rows: [] };
       days.push(day);
     }
     day.rows.push(due);
@@ -459,4 +487,137 @@ export async function sendFeedback(body: FeedbackBody, signal?: AbortSignal): Pr
     return { feedbackId: "fb_fixture", createdAt: new Date().toISOString() };
   }
   return parseFeedbackReceipt(await postJson("/api/feedback", body, signal));
+}
+
+/* ------------------------------------------------------------- imports -- */
+
+/**
+ * Calendar import (`docs/IMPORT-CONTRACT.md`). Family realm only; the demo
+ * answers 403 and the phone never asks there (`phone/importPolicy.ts`). In
+ * fixture mode `phone/importFixture.ts` plays the server: no file is read and
+ * nothing leaves the page.
+ *
+ * An import is several requests, so writes name the member they started as: the
+ * phone may be handed over between two of them.
+ */
+
+const IMPORTS = "/api/imports";
+
+/** The API answers within 30 s or not at all; a dead connection may never say so. */
+const IMPORT_TIMEOUT_MS = 35_000;
+/** 8 MB on a slow phone connection. */
+const UPLOAD_TIMEOUT_MS = 180_000;
+
+async function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), ms);
+  try {
+    return await run(controller.signal);
+  } catch (err) {
+    if (controller.signal.aborted) throw new ApiError("No answer came back", "no_answer", 0);
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+function importRequest(method: "GET" | "POST", suffix: string, payload?: unknown, member?: string): Promise<unknown> {
+  return withDeadline(IMPORT_TIMEOUT_MS, (signal) => send(method, `${IMPORTS}${suffix}`, payload, signal, member));
+}
+
+function found<T>(value: T | null): T {
+  if (value === null) throw new ApiError("Import not found", "not_found", 404);
+  return value;
+}
+
+export async function fetchImportConfig(): Promise<ImportConfig> {
+  if (usingFixture) return FIXTURE_IMPORT_CONFIG;
+  return parseImportConfig(await importRequest("GET", "/config"));
+}
+
+export async function createImport(body: CreateImportBody, member: string): Promise<CreatedImport> {
+  if (usingFixture) return fixtureCreateImport(body, member);
+  return parseCreatedImport(await importRequest("POST", "", body, member));
+}
+
+/**
+ * One file, straight to the bucket. Deliberately not `send()`: this request
+ * leaves our API, so it carries no bearer token and no member header. S3 reads
+ * the form in order and ignores every field after `file`, so `file` goes last.
+ */
+export async function uploadImportFile(upload: ImportUpload, file: File): Promise<void> {
+  if (usingFixture) return fixtureUploadFile();
+  const form = new FormData();
+  for (const [name, value] of Object.entries(upload.fields)) form.append(name, value);
+  form.append("file", file, file.name);
+  const res = await withDeadline(UPLOAD_TIMEOUT_MS, (signal) =>
+    fetch(upload.url, { method: "POST", body: form, credentials: "omit", signal }),
+  );
+  if (!res.ok) throw new ApiError(`Upload failed (${res.status})`, "upload_rejected", res.status);
+}
+
+export async function startImport(id: string, member: string): Promise<CalendarImport> {
+  if (usingFixture) return found(fixtureStartImport(id));
+  return parseImportEnvelope(await importRequest("POST", `/${encodeURIComponent(id)}/start`, undefined, member));
+}
+
+export async function fetchImport(id: string): Promise<CalendarImport> {
+  if (usingFixture) return found(fixtureGetImport(id));
+  return parseImport(await importRequest("GET", `/${encodeURIComponent(id)}`));
+}
+
+/** Newest first, without drafts. */
+export async function listImports(limit: number): Promise<CalendarImport[]> {
+  if (usingFixture) return fixtureListImports(limit);
+  return parseImports(await importRequest("GET", `?limit=${limit}`));
+}
+
+/** The most draft ids one `apply` takes. */
+const IMPORT_BATCH = 60;
+
+/**
+ * Puts the chosen drafts on the calendar, at most `IMPORT_BATCH` per call,
+ * reporting after each. A failure part-way throws with the earlier batches
+ * already saved; sending those ids again is safe (the server skips them).
+ */
+export async function applyImport(
+  id: string,
+  draftIds: readonly string[],
+  member: string,
+  onBatch: (result: ApplyImportResult, batch: readonly string[]) => void,
+): Promise<void> {
+  for (let i = 0; i < draftIds.length; i += IMPORT_BATCH) {
+    const batch = draftIds.slice(i, i + IMPORT_BATCH);
+    const result = usingFixture
+      ? found(await fixtureApplyImport(id, batch))
+      : parseApplyImport(
+          await importRequest("POST", `/${encodeURIComponent(id)}/apply`, { draftIds: batch }, member),
+        );
+    onBatch(result, batch);
+  }
+}
+
+/** Takes everything this import added off the calendar again, reporting after each call. */
+export async function undoImport(
+  id: string,
+  member: string,
+  onBatch: (result: UndoImportResult) => void,
+): Promise<void> {
+  let left = Infinity;
+  for (;;) {
+    const result = usingFixture
+      ? found(await fixtureUndoImport(id))
+      : parseUndoImport(await importRequest("POST", `/${encodeURIComponent(id)}/undo`, undefined, member));
+    onBatch(result);
+    if (result.remaining === 0) return;
+    // Judged by what is left, not by `removed`: a batch somebody already deleted by
+    // hand removes nothing and is still behind us. No fewer left would loop for ever.
+    if (result.remaining >= left) throw new ApiError("Undo made no progress", "undo_stuck", 200);
+    left = result.remaining;
+  }
+}
+
+export async function discardImport(id: string, member: string): Promise<CalendarImport> {
+  if (usingFixture) return found(fixtureDiscardImport(id));
+  return parseImportEnvelope(await importRequest("POST", `/${encodeURIComponent(id)}/discard`, undefined, member));
 }

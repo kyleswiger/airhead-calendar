@@ -96,6 +96,11 @@ resource "aws_lambda_function" "api" {
       # know the maintainer by name.
       AIRHEAD_FEEDBACK_TOPIC_ARN       = aws_sns_topic.feedback.arn
       AIRHEAD_FEEDBACK_OWNER_MEMBER_ID = var.feedback_owner_member_id
+
+      # Calendar import (imports.tf). The code treats both as optional: unset means
+      # the feature is off, which is how it ships before this stack is applied.
+      AIRHEAD_IMPORT_BUCKET   = aws_s3_bucket.imports.bucket
+      AIRHEAD_IMPORT_FUNCTION = aws_lambda_function.imports.function_name
     }
   }
 
@@ -204,6 +209,11 @@ resource "aws_lambda_function" "agent" {
       # Feedback (feedback.tf): the agent's `send_feedback` tool publishes here.
       AIRHEAD_FEEDBACK_TOPIC_ARN       = aws_sns_topic.feedback.arn
       AIRHEAD_FEEDBACK_OWNER_MEMBER_ID = var.feedback_owner_member_id
+
+      # Calendar import (imports.tf). The code treats both as optional: unset means
+      # the feature is off, which is how it ships before this stack is applied.
+      AIRHEAD_IMPORT_BUCKET   = aws_s3_bucket.imports.bucket
+      AIRHEAD_IMPORT_FUNCTION = aws_lambda_function.imports.function_name
 
       # No API key variable, and no SSM parameter name either: the function invokes
       # Claude through the legacy bedrock-runtime InvokeModel endpoint, SigV4-signed with this role's own

@@ -56,6 +56,7 @@ module "github_actions" {
       resources = [
         aws_lambda_function.api.arn,
         aws_lambda_function.agent.arn,
+        aws_lambda_function.imports.arn,
       ]
     },
     {
