@@ -90,6 +90,12 @@ resource "aws_lambda_function" "api" {
       # unauthenticated, to the launch screen by /api/auth/config.
       AIRHEAD_FAMILY_HOUSEHOLD_ID = var.family_household_id
       AIRHEAD_COGNITO_CLIENT_ID   = aws_cognito_user_pool_client.kiosk.id
+
+      # Feedback (feedback.tf). Both optional to the code: without the topic it
+      # stores notes and sends nothing, without the owner id the agent does not
+      # know the maintainer by name.
+      AIRHEAD_FEEDBACK_TOPIC_ARN       = aws_sns_topic.feedback.arn
+      AIRHEAD_FEEDBACK_OWNER_MEMBER_ID = var.feedback_owner_member_id
     }
   }
 
@@ -194,6 +200,10 @@ resource "aws_lambda_function" "agent" {
 
       # Family turns (POST /family/api/agent/turn) resolve to this household.
       AIRHEAD_FAMILY_HOUSEHOLD_ID = var.family_household_id
+
+      # Feedback (feedback.tf): the agent's `send_feedback` tool publishes here.
+      AIRHEAD_FEEDBACK_TOPIC_ARN       = aws_sns_topic.feedback.arn
+      AIRHEAD_FEEDBACK_OWNER_MEMBER_ID = var.feedback_owner_member_id
 
       # No API key variable, and no SSM parameter name either: the function invokes
       # Claude through the legacy bedrock-runtime InvokeModel endpoint, SigV4-signed with this role's own

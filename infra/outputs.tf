@@ -57,3 +57,15 @@ output "family_household_id" {
   description = "Pass to `python -m airhead.admin --household` when adding family members."
   value       = var.family_household_id
 }
+
+# --- Feedback ------------------------------------------------------------------
+
+output "feedback_topic_arn" {
+  description = "SNS topic family feedback is published to (feedback.tf)."
+  value       = aws_sns_topic.feedback.arn
+}
+
+output "feedback_email_subscribed" {
+  description = "Whether an email subscription exists. It still has to be confirmed from the link SNS sends."
+  value       = length(aws_sns_topic_subscription.feedback_email) > 0
+}

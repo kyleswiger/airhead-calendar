@@ -10,3 +10,9 @@ subdomain = "airhead"
 # Optional overrides:
 # project = "airhead"
 # region  = "us-east-1"
+
+# Feedback from the family (docs/FEEDBACK-CONTRACT.md). Both optional.
+# Where notes are emailed. SNS sends a confirmation link after the apply.
+# feedback_email = "you@example.com"
+# The recipient's roster member id, so the agent knows them by name.
+# feedback_owner_member_id = "mem_alex"
