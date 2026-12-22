@@ -24,6 +24,7 @@ from airhead.domain import (
     TierSource,
     Visibility,
 )
+from airhead.imports.types import Confidence, ImportStatus, SourceKindIn, SourceStatus
 
 MAX_TITLE = 500
 MAX_LOCATION = 500
@@ -442,3 +443,111 @@ class EstimateResponse(Wire):
     catalog_key: str | None = None
     category: str | None = None
     anchor: Anchor | None = None
+
+
+# --- calendar import (docs/IMPORT-CONTRACT.md) -------------------------------
+
+
+class ImportConfigOut(Wire):
+    enabled: bool
+    max_urls: int
+    max_files: int
+    max_pdf_bytes: int
+    max_image_bytes: int
+    accept: list[str]
+    daily_cap: int
+
+
+class ImportFileIn(Wire):
+    name: str
+    content_type: str
+    size: int
+
+
+class ImportCreateIn(Wire):
+    """The `POST /api/imports` body. Like `FeedbackIn` it carries no bounds: they are
+    enforced once, in `airhead.imports.service`, for the phone and the agent alike."""
+
+    note: str = ""
+    urls: list[str] = Field(default_factory=list)
+    files: list[ImportFileIn] = Field(default_factory=list)
+    for_member_id: str | None = None
+
+
+class ImportApplyIn(Wire):
+    draft_ids: list[str]
+
+
+class ImportSourceOut(Wire):
+    kind: SourceKindIn
+    label: str
+    status: SourceStatus
+    detail: str | None = None
+
+
+class ImportCounts(Wire):
+    drafts: int
+    applied: int
+
+
+class ImportDraftOut(Wire):
+    draft_id: str
+    title: str
+    all_day: bool
+    start_date: dt.date
+    end_date: dt.date | None = None  # inclusive
+    start_time: str | None = None  # "HH:MM", household-local
+    end_time: str | None = None
+    location: str | None = None
+    involves: list[str]
+    tier: Tier
+    source_label: str | None = None
+    confidence: Confidence
+    note: str | None = None
+    duplicate_of_event_id: str | None = None
+    event_id: str | None = None
+    selected_by_default: bool
+
+
+class ImportOut(Wire):
+    import_id: str
+    status: ImportStatus
+    created_at: dt.datetime
+    updated_at: dt.datetime
+    created_by: str
+    for_member_id: str | None = None
+    note: str
+    sources: list[ImportSourceOut]
+    summary: str | None = None
+    error: ErrorDetail | None = None
+    counts: ImportCounts
+    drafts: list[ImportDraftOut] | None = None  # left out of the list route
+
+
+class ImportResponse(Wire):
+    import_: ImportOut = Field(alias="import")  # `import` is a Python keyword
+
+
+class ImportUploadOut(Wire):
+    file_id: int
+    url: str
+    fields: dict[str, str]
+
+
+class ImportCreated(ImportResponse):
+    uploads: list[ImportUploadOut]
+
+
+class ImportsResponse(Wire):
+    imports: list[ImportOut]
+
+
+class ImportApplied(ImportResponse):
+    created: int
+    skipped: int
+    event_ids: list[str]
+
+
+class ImportUndone(ImportResponse):
+    removed: int
+    remaining: int

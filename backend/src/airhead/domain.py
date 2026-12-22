@@ -48,6 +48,7 @@ class SourceKind(StrEnum):
     CALDAV = "caldav"
     GRAPH = "graph"
     ICS = "ics"
+    IMPORT = "import"  # Approved from a calendar someone showed us (IMPORT-CONTRACT).
 
 
 class MemberRole(StrEnum):
@@ -80,6 +81,8 @@ SOURCE_PRIORITY: dict[SourceKind, int] = {
     SourceKind.GRAPH: 2,
     SourceKind.CALDAV: 3,
     SourceKind.ICS: 4,
+    # A one-time reading of a document: anything that still syncs knows better.
+    SourceKind.IMPORT: 5,
 }
 
 

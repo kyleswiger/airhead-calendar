@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from airhead.agent.prompt import build_system, user_turn
+from airhead.agent.prompt import build_system, typed_text, user_turn
 from airhead.agent.tools import (
     Confirmation,
     PendingConfirmation,
@@ -29,6 +29,7 @@ from airhead.agent.tools import (
 from airhead.domain import Member
 from airhead.feedback import FeedbackChannel
 from airhead.history import compact_history, to_wire_content, to_wire_message
+from airhead.imports.types import ImportStarter
 from airhead.repo.base import EventRepo, MemberRepo, RoutineRepo
 
 __all__ = [
@@ -93,10 +94,15 @@ class AgentDeps:
     max_tokens: int = 16000
     # None on the public demo, which then has neither the tool nor the prompt section.
     feedback: FeedbackChannel | None = None
+    # None on the public demo and until imports are set up; same consequence as above.
+    imports: ImportStarter | None = None
 
 
 def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
     roster = deps.members.list(request.household_id)
+    # Bounded here as well as on write: rows stored before the cap existed can be
+    # arbitrarily long, and every token of this prefix is paid for on every call.
+    past = compact_history(request.history)
     ctx = ToolContext(
         household_id=request.household_id,
         actor=request.actor,
@@ -107,6 +113,12 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
         tz=request.tz,
         confirm=request.confirm,
         feedback=deps.feedback,
+        imports=deps.imports,
+        typed=(
+            *(typed_text(message) for message in past),
+            # A confirm turn's message is filler the display wrote, not typed text.
+            "" if request.confirm else request.message,
+        ),
     )
 
     # An answered gate is settled *before* the model runs: the harness replays
@@ -116,9 +128,7 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
     settled = settle_confirmation(ctx)
 
     messages: list[dict] = [
-        # Bounded here as well as on write: rows stored before the cap existed can be
-        # arbitrarily long, and every token of this prefix is paid for on every call.
-        *compact_history(request.history),
+        *past,
         {
             "role": "user",
             "content": user_turn(
@@ -141,6 +151,7 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
             roster,
             feedback=deps.feedback is not None,
             maintainer_id=deps.feedback.owner_member_id if deps.feedback else None,
+            imports=deps.imports is not None,
         ),
         tools=build_tools(ctx),
         messages=messages,

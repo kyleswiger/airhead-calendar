@@ -6,6 +6,9 @@ import type { PhoneAppProps, PhoneTab } from "./contract";
 import { forgetFeedbackNotes } from "./feedbackNotes";
 import { feedbackAllowed } from "./feedbackPolicy";
 import { FeedbackSheet } from "./FeedbackSheet";
+import { findImport, forgetImports, settle, useImports } from "./importJobs";
+import { importAllowed, importOffered } from "./importPolicy";
+import { ImportReview } from "./ImportReview";
 import { PhoneAgenda } from "./PhoneAgenda";
 import { PhoneChat } from "./PhoneChat";
 import { PhoneHeader } from "./PhoneHeader";
@@ -104,14 +107,36 @@ export function PhoneApp({
     feedbackButton.current?.focus();
   }, [feedbackOpen, keyboardOpen]);
 
+  // The import review covers everything too, on the same terms.
+  const allowed = importAllowed(realm, usingFixture);
+  const { config, items } = useImports(allowed, agenda.reload);
+  const [reviewKey, setReviewKey] = useState<string | null>(null);
+  const review = reviewKey !== null ? findImport(items, reviewKey) : undefined;
+  const shellRef = useRef<HTMLDivElement>(null);
+  const reviewed = useRef<string | null>(null);
+  const openReview = useCallback((key: string) => {
+    reviewed.current = key;
+    settle(key);
+    setReviewKey(key);
+  }, []);
+  const closeReview = useCallback(() => setReviewKey(null), []);
+  useEffect(() => {
+    if (reviewKey !== null || reviewed.current === null) return;
+    // To the card, not a button on it: after adding, its first button is Undo.
+    shellRef.current?.querySelector<HTMLElement>(`[data-import="${CSS.escape(reviewed.current)}"]`)?.focus();
+    reviewed.current = null;
+  }, [reviewKey]);
+  const covered = feedbackOpen || review !== undefined;
+
   const exit = useCallback(() => {
     forgetFeedbackNotes();
+    forgetImports();
     onExit?.();
   }, [onExit]);
 
   return (
     <div className="phone" data-keyboard={keyboardOpen ? "open" : undefined}>
-      <div className="ph-shell" inert={feedbackOpen}>
+      <div className="ph-shell" ref={shellRef} inert={covered}>
         <PhoneHeader
           realm={realm}
           today={today}
@@ -137,9 +162,15 @@ export function PhoneApp({
               intro={
                 <TodayGlance agenda={agenda} members={members} today={today} now={now} onOpenAgenda={toAgenda} />
               }
-              active={tab === "ask" && !feedbackOpen}
+              active={tab === "ask" && !covered}
               keyboardOpen={keyboardOpen}
               voice={voiceAllowed(realm)}
+              imports={{
+                allowed,
+                offered: importOffered(realm, usingFixture, config) ? config : null,
+                items,
+                onReview: openReview,
+              }}
             />
           </div>
 
@@ -159,6 +190,9 @@ export function PhoneApp({
 
       {feedbackOpen ? (
         <FeedbackSheet actor={members.get(actorId)} actorId={actorId} onClose={closeFeedback} />
+      ) : null}
+      {review !== undefined ? (
+        <ImportReview key={review.key} item={review} members={members} actorId={actorId} onClose={closeReview} />
       ) : null}
     </div>
   );

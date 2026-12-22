@@ -19,14 +19,25 @@ const READ_TOOLS: ReadonlySet<string> = new Set(["get_agenda", "find_conflicts",
 /** Sends a note to the maintainer. It changes nothing on the calendar. */
 const NOTE_TOOL = "send_feedback";
 
+/** Starts reading a shared calendar. It only proposes events; nothing is written until a person approves. */
+const IMPORT_TOOL = "start_import";
+
+const NOT_CALENDAR_WRITES: ReadonlySet<string> = new Set([...READ_TOOLS, NOTE_TOOL, IMPORT_TOOL]);
+
 /** The server's own word that the write landed. */
 export function isApplied(action: AgentAction): boolean {
-  return action.status === "ok" && action.tool !== NOTE_TOOL && !READ_TOOLS.has(action.tool);
+  return action.status === "ok" && !NOT_CALENDAR_WRITES.has(action.tool);
 }
 
 /** The server's own word that a note to the maintainer was stored. */
 export function isNoteSent(action: AgentAction): boolean {
   return action.status === "ok" && action.tool === NOTE_TOOL;
+}
+
+/** The id of the calendar import this action started, or null if it did not start one. */
+export function startedImport(action: AgentAction): string | null {
+  if (action.status !== "ok" || action.tool !== IMPORT_TOOL) return null;
+  return action.detail !== undefined && action.detail.length > 0 ? action.detail : null;
 }
 
 /** True when the day on screen is now out of date and must be re-fetched. */

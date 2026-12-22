@@ -174,6 +174,56 @@ variable "agent_reserved_concurrency" {
   }
 }
 
+variable "import_memory_mb" {
+  description = "Memory for the import Lambda. It holds a few PDFs or photos in memory, base64-encodes them for the model, then waits; 1024 leaves room for the largest allowed job."
+  type        = number
+  default     = 1024
+}
+
+variable "import_timeout_seconds" {
+  description = "Timeout for the import Lambda. It is invoked asynchronously, so API Gateway's 30s ceiling does not apply. Most imports finish in under a minute, but a two-year calendar is one long model response and can take several. The extractor budgets itself from the time remaining and keeps what it has read; the app reports a job as timed out after 16 minutes."
+  type        = number
+  default     = 900
+
+  validation {
+    condition     = var.import_timeout_seconds >= 120 && var.import_timeout_seconds <= 900
+    error_message = "import_timeout_seconds must be between 120 and 900 (Lambda's maximum) - the app treats a job older than 16 minutes as failed."
+  }
+}
+
+variable "import_reserved_concurrency" {
+  description = "Concurrent import jobs allowed. A spend cap like agent_reserved_concurrency: each job is one long model call over whole documents. -1 disables the reservation."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.import_reserved_concurrency == -1 || var.import_reserved_concurrency >= 1
+    error_message = "import_reserved_concurrency must be -1 (unreserved) or at least 1 - 0 disables the function entirely."
+  }
+}
+
+variable "import_effort" {
+  description = "Model thinking depth (output_config.effort) for reading an imported calendar. Higher is slower and costs more; it runs in the background, so latency matters less than for a chat turn."
+  type        = string
+  default     = "medium"
+
+  validation {
+    condition     = contains(["low", "medium", "high"], var.import_effort)
+    error_message = "import_effort must be low, medium or high."
+  }
+}
+
+variable "import_max_tokens" {
+  description = "max_tokens for one import extraction. Caps thinking plus the proposed events; 300 events need roughly 20k tokens of output on their own."
+  type        = number
+  default     = 32000
+
+  validation {
+    condition     = var.import_max_tokens >= 8192 && var.import_max_tokens <= 64000
+    error_message = "import_max_tokens must be between 8192 and 64000."
+  }
+}
+
 variable "agent_model" {
   description = "Bedrock model id for the conversational agent, invoked through the legacy bedrock-runtime InvokeModel path (this account is not onboarded to bedrock-mantle, and Opus 5 is sales-gated). This is the `us.` cross-region inference profile id, not the bare foundation-model id. Changing it means also changing the ARN pair in iam.tf's agent_bedrock policy."
   type        = string

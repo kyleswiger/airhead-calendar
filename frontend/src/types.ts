@@ -332,3 +332,122 @@ export interface FeedbackReceipt {
   /** An instant (UTC), never a household-local date. */
   createdAt: string;
 }
+
+/* ------------------------------------------------------------- imports -- */
+
+/**
+ * Hand-written mirror of `docs/IMPORT-CONTRACT.md`. Family realm only.
+ *
+ * Same subset-of-the-wire rule. Draft dates and times are household-local wall
+ * clock and `endDate` is inclusive: the phone formats them, never converts them.
+ */
+
+export type ImportStatus =
+  | "awaiting_upload"
+  | "queued"
+  | "reading"
+  | "ready"
+  | "failed"
+  | "applied"
+  | "discarded";
+
+export interface ImportConfig {
+  enabled: boolean;
+  maxUrls: number;
+  maxFiles: number;
+  maxPdfBytes: number;
+  maxImageBytes: number;
+  /** MIME types the upload form accepts. */
+  accept: string[];
+  dailyCap: number;
+}
+
+export interface ImportFileInfo {
+  name: string;
+  contentType: string;
+  size: number;
+}
+
+/** `POST /api/imports`: at least one url or file. */
+export interface CreateImportBody {
+  note?: string;
+  urls?: string[];
+  files?: ImportFileInfo[];
+  forMemberId?: string;
+}
+
+/** A presigned S3 POST for one file, in the order the files were declared. */
+export interface ImportUpload {
+  fileId: number;
+  url: string;
+  fields: Record<string, string>;
+}
+
+export interface ImportSource {
+  kind: "url" | "file";
+  /** The file name, or the link's host and path. */
+  label: string;
+  status: "pending" | "ok" | "failed" | "skipped";
+  detail?: string;
+}
+
+export interface ImportDraft {
+  draftId: string;
+  title: string;
+  allDay: boolean;
+  /** YYYY-MM-DD */
+  startDate: string;
+  /** YYYY-MM-DD, inclusive. */
+  endDate?: string;
+  /** HH:MM */
+  startTime?: string;
+  endTime?: string;
+  location?: string;
+  involves: string[];
+  tier: Tier;
+  sourceLabel?: string;
+  confidence: "high" | "medium" | "low";
+  note?: string;
+  /** Advisory: an event that looks the same is already on the calendar. */
+  duplicateOfEventId?: string;
+  /** Set once this draft is on the calendar. */
+  eventId?: string;
+  selectedByDefault: boolean;
+}
+
+export interface CalendarImport {
+  importId: string;
+  status: ImportStatus;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+  forMemberId?: string;
+  note: string;
+  sources: ImportSource[];
+  summary?: string;
+  error?: { code: string; message: string };
+  counts: { drafts: number; applied: number };
+  /** Absent from the list route. */
+  drafts?: ImportDraft[];
+}
+
+export interface CreatedImport {
+  import: CalendarImport;
+  /** Empty when nothing has to be uploaded; the job has then already started. */
+  uploads: ImportUpload[];
+}
+
+export interface ApplyImportResult {
+  import: CalendarImport;
+  created: number;
+  /** Drafts in the batch that were already on the calendar. */
+  skipped: number;
+  eventIds: string[];
+}
+
+export interface UndoImportResult {
+  import: CalendarImport;
+  removed: number;
+  /** Events of this import still on the calendar; call again until 0. */
+  remaining: number;
+}

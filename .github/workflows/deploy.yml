@@ -128,6 +128,31 @@ jobs:
             exit 1
           fi
 
+      - name: Update import function
+        # Calendar import's worker (infra/imports.tf) is created by a manual
+        # `terraform apply`, and so is this role's permission to touch it. The
+        # api function's environment is the record of whether that apply has
+        # happened: Terraform sets AIRHEAD_IMPORT_FUNCTION there in the same
+        # apply that creates the worker. Unset means "not applied yet" and is
+        # skipped with a notice. Set means the worker exists, so from then on
+        # any failure to update it fails the deploy - it must never sit on
+        # stale code while the run reports green.
+        run: |
+          fn="$(aws lambda get-function --function-name airhead-api \
+                  --query 'Configuration.Environment.Variables.AIRHEAD_IMPORT_FUNCTION' \
+                  --output text)"
+          if [[ -z "$fn" || "$fn" == "None" ]]; then
+            echo "::notice::calendar import is not applied yet (AIRHEAD_IMPORT_FUNCTION" \
+                 "is unset on airhead-api). Skipping - run 'terraform apply' in infra/," \
+                 "then re-run this workflow to ship the worker's code."
+            exit 0
+          fi
+          aws lambda update-function-code \
+            --function-name "$fn" \
+            --zip-file fileb://backend/build/api.zip \
+            --query '{Function: FunctionName, Sha256: CodeSha256}' --output table
+          aws lambda wait function-updated-v2 --function-name "$fn"
+
   frontend:
     needs: changes
     if: needs.changes.outputs.frontend == 'true' || github.event_name == 'workflow_dispatch'

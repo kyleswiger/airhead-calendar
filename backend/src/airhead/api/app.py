@@ -25,6 +25,7 @@ from fastapi import status as http_status
 
 from airhead.agenda import build_agenda
 from airhead.api import feedback as feedback_api
+from airhead.api import imports as imports_api
 from airhead.api import routines as routines_api
 from airhead.api.agent import router as agent_router
 from airhead.api.authz import (
@@ -75,6 +76,7 @@ from airhead.domain import (
     TierSource,
     Visibility,
 )
+from airhead.imports.types import ImportRejected
 from airhead.repo.base import AgendaQuery, EventRepo
 from airhead.routines import service
 
@@ -255,9 +257,11 @@ app = FastAPI(
     },
 )
 install_error_handlers(app)
+app.add_exception_handler(ImportRejected, imports_api.import_rejected)
 app.include_router(agent_router)
 app.include_router(routines_api.router)
 app.include_router(feedback_api.router)
+app.include_router(imports_api.router)
 
 
 FAMILY_PREFIX = "/family"

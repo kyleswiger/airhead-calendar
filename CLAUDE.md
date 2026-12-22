@@ -2,17 +2,19 @@
 
 Family calendar for a wall-mounted kitchen touchscreen: relevance tiers (work noise collapses to a
 busy band) + an agentic chat interface (Claude via Bedrock). Public repo, no deployment values committed.
-Spec: `docs/PRD.md`; contracts: `docs/M1-CONTRACT.md`, `docs/M2-CONTRACT.md`, `docs/ROUTINES-CONTRACT.md`, `docs/FEEDBACK-CONTRACT.md`.
+Spec: `docs/PRD.md`; contracts: `docs/M1-CONTRACT.md`, `docs/M2-CONTRACT.md`, `docs/ROUTINES-CONTRACT.md`, `docs/FEEDBACK-CONTRACT.md`, `docs/IMPORT-CONTRACT.md`.
 
 ## Layout
 - `backend/` — Python 3.12+, FastAPI + Mangum. `src/airhead/`: `api/` (routes, `deps.py` = env Settings),
   `agent/` (prompt, tool loop, tools), `repo/` (`sqlite.py` / `dynamo.py` behind `base.py`, `turns.py`),
-  `routines/`, `domain.py`, `recurrence.py`, `handler.py` (Lambda entry `airhead.handler.handler`).
+  `routines/`, `imports/` (calendar import: service, fetcher, extractor, worker; shared types in `types.py`),
+  `domain.py`, `recurrence.py`, `handler.py` (Lambda entry `airhead.handler.handler`; the import worker's is
+  `airhead.imports.worker.handler`).
 - `frontend/` — Vite + React 19 + TS. `src/api.ts` picks real API vs bundled fixtures.
   Two shells in one bundle: kiosk (`App.tsx` + `components/` + `index.css`) and phone (`src/phone/`),
   chosen by `lib/surface.ts`. `public/` = manifest + icons. `e2e/` = Playwright smoke suite.
-- `infra/` — Terraform, single stack (S3+CloudFront site, DynamoDB, 2 Lambdas, HTTP API, Cognito, SNS feedback topic,
-  GitHub OIDC role).
+- `infra/` — Terraform, single stack (S3+CloudFront site, DynamoDB, 3 Lambdas, HTTP API, Cognito, SNS feedback topic,
+  import upload bucket, GitHub OIDC role).
 - `kiosk/` — placeholder README only (M5). `deploy.sh` — manual frontend ship from TF outputs.
 
 ## Commands (lint/test/typecheck/validate mirror ci.yml)
@@ -37,7 +39,7 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
 - `ci.yml` (PR + push main): backend ruff/pytest on py3.13, frontend typecheck+build+Playwright smoke on node 22,
   terraform fmt/validate (TF 1.9.6, no creds).
 - `deploy.yml` (push to main, or `workflow_dispatch` = ship both): paths-filtered. Backend → builds
-  once, `update-function-code` on `airhead-api` and `airhead-agent`. Frontend → resolves API URL /
+  once, `update-function-code` on `airhead-api`, `airhead-agent` and (once applied) `airhead-import`. Frontend → resolves API URL /
   bucket (`airhead-site-<account>`) / CloudFront id (by comment) from the live account, builds, syncs S3,
   invalidates. **Merge to main = prod deploy; no approval gate, no staging env.**
 - `release.yml`: release-please (`simple`) on main → release PRs + `CHANGELOG.md`.
@@ -55,7 +57,10 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
   `AIRHEAD_TABLE`, `AIRHEAD_HOUSEHOLD_ID`, `AIRHEAD_TZ`, `AIRHEAD_LOG_LEVEL`, `AIRHEAD_REPO_BACKEND`,
   `AIRHEAD_AGENT_MODEL`, `AIRHEAD_AGENT_EFFORT`, `AIRHEAD_AGENT_MAX_TOKENS`,
   `AIRHEAD_FAMILY_HOUSEHOLD_ID`, `AIRHEAD_COGNITO_CLIENT_ID`, `AIRHEAD_FEEDBACK_TOPIC_ARN`,
-  `AIRHEAD_FEEDBACK_OWNER_MEMBER_ID` (both optional to the code). Local-only: `AIRHEAD_SQLITE_PATH`.
+  `AIRHEAD_FEEDBACK_OWNER_MEMBER_ID` (both optional to the code), `AIRHEAD_IMPORT_BUCKET`,
+  `AIRHEAD_IMPORT_FUNCTION` (both optional: unset = import off), and on the import function
+  `AIRHEAD_IMPORT_MODEL`, `AIRHEAD_IMPORT_EFFORT`, `AIRHEAD_IMPORT_MAX_TOKENS`.
+  Local-only: `AIRHEAD_SQLITE_PATH`, `AIRHEAD_IMPORT_FAKE=1` (canned import drafts, no model or network).
 - Two realms, one app: `/api/*` = public demo (`hh_1`), `/family/api/*` = private household behind
   the Cognito JWT authorizer (`infra/cognito.tf`, `api.tf`). `deps.get_household_id` picks the realm
   and trusts only `requestContext.authorizer` claims, never a header. Family roster/users are data:
@@ -79,7 +84,8 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
 - Deployed CORS allows only the site origin; for local frontend dev use `dev_server.py`, not the real API.
 - `agent_model` change also requires updating the ARN pair in `iam.tf`'s bedrock policy. Opus 5 /
   Mantle are gated on this account — stay on legacy `AnthropicBedrock` + `us.anthropic.claude-sonnet-4-6`.
-- Lambda timeouts must stay < 30s (API Gateway integration cap; validated in `variables.tf`).
+- The api and agent Lambda timeouts must stay < 30s (API Gateway integration cap; validated in `variables.tf`).
+  The import Lambda is invoked asynchronously and runs up to 900s; never route it through API Gateway.
 - `agent_reserved_concurrency` (default 3) is a spend cap, not a perf knob.
 - OIDC trust uses the immutable `sub` claim (`repo:kyleswiger@<id>/airhead-calendar@<id>:...`);
   see comments in `infra/github-actions.tf` before touching subject claims.
@@ -97,4 +103,11 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
   publish is silent by design; check `notified` with `python -m airhead.admin list-feedback`.
   The recipient (`feedback_email`, `feedback_owner_member_id`) lives in tfvars, never in the repo.
   Where the phone form shows: `frontend/src/phone/feedbackPolicy.ts` (family + fixture, never the public demo).
+- Calendar import (`docs/IMPORT-CONTRACT.md`) is family-realm and adults only, and review-before-write:
+  the worker only stores drafts, `apply` creates events. It is off until `infra/imports.tf` is applied
+  (both env vars unset), and `deploy.yml` skips the import function until `AIRHEAD_IMPORT_FUNCTION`
+  appears on `airhead-api`; after that a failed update fails the deploy. Fetching is `https`, public
+  addresses only, and never works around a site that blocks automated readers (`imports/fetch.py`).
+  Fetched pages, PDFs and images are untrusted data: the extraction model has no calendar tools.
+  Where the phone shows it: `frontend/src/phone/importPolicy.ts` (family + fixture, never the public demo).
 - Stacked PRs: delete the base branch on merge so GitHub retargets the child PR.

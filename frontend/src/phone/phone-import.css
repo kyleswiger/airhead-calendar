@@ -1,0 +1,584 @@
+/*
+ * Calendar import: the attach button and tray, the card in the conversation,
+ * the "ready to review" banner and the review sheet. Every selector starts
+ * with `.phone`, so none of it can reach the kitchen display.
+ */
+
+/* -------------------------------------------------------------- attach -- */
+
+.phone .ph-attach {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--ph-tap);
+  height: var(--ph-tap);
+  min-width: 48px;
+  min-height: 48px;
+  margin-left: -0.6rem;
+  border-radius: 50%;
+  color: var(--fg);
+}
+
+.phone .ph-attach:active {
+  background: var(--surface-hi);
+}
+
+.phone .ph-attach:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.phone .ph-attach__icon {
+  width: 2.4rem;
+  height: 2.4rem;
+}
+
+/* Part of the composer: same surface, no line between them. Five files, or a
+   keyboard on a small phone, scroll in here: the composer never gives way. */
+.phone .ph-tray {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 15.6rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem var(--ph-pad) 0.2rem;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.phone .ph-tray[data-empty] {
+  padding: 0;
+  border-top: 0;
+}
+
+.phone .ph-tray:not([data-empty]) + .ph-chat__composer {
+  border-top: 0;
+}
+
+.phone .ph-tray__files {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  padding-bottom: 0.8rem;
+}
+
+.phone .ph-tray__file {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  padding-left: 1.4rem;
+  border: 1px solid var(--line);
+  border-radius: 2.2rem;
+  background: var(--surface-hi);
+  font-size: var(--ph-fs-sm);
+}
+
+.phone .ph-tray__file[data-busy] .ph-tray__name {
+  color: var(--muted);
+}
+
+.phone .ph-tray__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone .ph-tray__remove {
+  flex: none;
+  width: 4.4rem;
+  height: 4.4rem;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+
+.phone .ph-tray__remove:focus-visible {
+  outline-offset: -4px;
+}
+
+.phone .ph-tray__hint,
+.phone .ph-tray__problem {
+  font-size: 1.4rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.phone .ph-tray__hint {
+  color: var(--muted);
+}
+
+.phone .ph-tray__problem {
+  margin-bottom: 0.6rem;
+  padding: 0.6rem 1rem;
+  border-left: 4px solid var(--danger);
+  border-radius: 0.6rem;
+  background: var(--surface-hi);
+}
+
+.phone .ph-sent {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.phone .ph-bubble__text + .ph-sent {
+  margin-top: 0.8rem;
+}
+
+.phone .ph-sent__file {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+.phone .ph-sent__icon {
+  flex: none;
+  align-self: center;
+  width: 1.6rem;
+  height: 1.6rem;
+}
+
+.phone .ph-sent__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- card -- */
+
+.phone .ph-import {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: 100%;
+  min-width: 0;
+  padding: 1.2rem 1.4rem;
+  border: 1px solid var(--line);
+  border-radius: var(--ph-radius);
+  background: var(--surface);
+  outline-offset: -2px;
+}
+
+.phone .ph-import--done,
+.phone .ph-import--failed {
+  border-left: 4px solid var(--ok);
+  border-top-left-radius: 0.6rem;
+  border-bottom-left-radius: 0.6rem;
+}
+
+.phone .ph-import--failed {
+  border-left-color: var(--danger);
+}
+
+/* Offered in case it is wanted, not news. */
+.phone .ph-import--earlier .ph-import__title {
+  font-size: var(--ph-fs-sm);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.phone .ph-import__title {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  font-size: var(--ph-fs);
+  font-weight: 600;
+}
+
+.phone .ph-import--done .ph-import__title {
+  color: var(--ok);
+}
+
+.phone .ph-import__text {
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.phone .ph-import--failed .ph-import__text {
+  color: var(--fg);
+}
+
+.phone .ph-import__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  padding-top: 0.4rem;
+}
+
+.phone .ph-import__actions .ph-btn {
+  min-width: 9rem;
+}
+
+/* phone.css loads after this file, so a single class would lose to .ph-btn. */
+.phone .ph-btn.ph-import__primary {
+  border-color: var(--fg);
+  background: var(--fg);
+  color: var(--bg);
+}
+
+/* -------------------------------------------------------------- banner -- */
+
+.phone .ph-import-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem var(--ph-pad);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-hi);
+}
+
+.phone .ph-import-banner__text {
+  min-width: 0;
+  font-size: var(--ph-fs-sm);
+  font-weight: 600;
+}
+
+.phone .ph-import-banner .ph-btn {
+  flex: none;
+}
+
+/* The conversation needs the room; the import can wait for the keyboard. */
+.phone[data-keyboard="open"] .ph-import-banner {
+  display: none;
+}
+
+/* -------------------------------------------------------------- review -- */
+
+.phone .ph-review {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top, 0px) var(--ph-edge-r) 0 var(--ph-edge-l);
+  background: var(--bg);
+  outline: none;
+}
+
+.phone .ph-review__bar {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  min-height: calc(var(--ph-tap) + 0.8rem);
+  padding: 0.4rem var(--ph-pad);
+  border-bottom: 1px solid var(--line);
+}
+
+.phone .ph-btn.ph-review__close {
+  grid-column: 1;
+  justify-self: start;
+  padding: 0 1.4rem;
+}
+
+.phone .ph-review__heading {
+  grid-column: 2;
+  font-size: var(--ph-fs);
+  font-weight: 600;
+  text-align: center;
+}
+
+.phone .ph-review__discard {
+  grid-column: 3;
+  justify-self: end;
+  min-height: var(--ph-tap);
+  padding: 0 0.4rem;
+  font-size: var(--ph-fs-sm);
+  color: var(--danger);
+}
+
+.phone .ph-review__discard:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.phone .ph-review__body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.2rem var(--ph-pad) 2rem;
+}
+
+.phone .ph-review__summary {
+  font-size: var(--ph-fs);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.phone .ph-review__sources {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding-top: 0.8rem;
+  font-size: 1.4rem;
+  color: var(--muted);
+}
+
+.phone .ph-review__source {
+  overflow-wrap: anywhere;
+}
+
+.phone .ph-review__source--failed {
+  color: var(--warn);
+}
+
+.phone .ph-review__label {
+  font-weight: 600;
+}
+
+.phone .ph-review__all {
+  padding-top: 1.6rem;
+  font-size: var(--ph-fs-sm);
+  color: var(--ok);
+}
+
+.phone .ph-review__loading {
+  padding: 2.4rem 0;
+  font-size: var(--ph-fs);
+  color: var(--muted);
+}
+
+.phone .ph-review__body > .ph-btn {
+  margin-top: 1.6rem;
+}
+
+.phone .ph-review__list {
+  min-width: 0;
+  border: 0;
+}
+
+.phone .ph-review__list:disabled {
+  opacity: 0.6;
+}
+
+.phone .ph-review__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 1.6rem 0 0.4rem;
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+.phone .ph-review__tools > p {
+  flex: 1 1 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone .ph-review__tools .ph-btn {
+  min-width: 6.4rem;
+}
+
+.phone .ph-review__tools .ph-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Hands over to the next month as the list scrolls, like the agenda's days. */
+.phone .ph-review__month {
+  position: sticky;
+  top: -1.2rem;
+  z-index: 1;
+  padding: 1.6rem 0 0.6rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  font-size: var(--ph-fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.phone .ph-review__rows {
+  list-style: none;
+}
+
+/* Rows out of sight are not laid out or painted: 300 of them scroll like 10. */
+.phone .ph-draft {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 9rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.phone .ph-draft__label {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.2rem;
+  min-height: var(--ph-tap);
+  padding: 1.2rem 0.4rem;
+  cursor: pointer;
+}
+
+.phone .ph-draft__box {
+  flex: none;
+  width: 2.4rem;
+  height: 2.4rem;
+  accent-color: var(--ok);
+}
+
+.phone .ph-draft__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  overflow-wrap: anywhere;
+}
+
+.phone .ph-draft__title {
+  font-size: var(--ph-fs);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.phone .ph-draft__when {
+  font-size: var(--ph-fs-sm);
+}
+
+.phone .ph-draft__quiet {
+  font-size: 1.4rem;
+  color: var(--muted);
+}
+
+.phone .ph-draft__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+}
+
+.phone .ph-draft__tags:empty {
+  display: none;
+}
+
+.phone .ph-draft__tags .member-tag__name {
+  font-size: 1.4rem;
+}
+
+.phone .ph-draft__badge {
+  padding: 0.1rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  font-size: 1.3rem;
+  color: var(--muted);
+}
+
+.phone .ph-draft__badge--unsure {
+  color: var(--warn);
+}
+
+.phone .ph-draft__badge--added {
+  color: var(--ok);
+}
+
+.phone .ph-review__foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  padding: 1rem var(--ph-pad) calc(1rem + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.phone .ph-review__status {
+  font-size: var(--ph-fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Out of the layout while it has nothing to say, but still in the a11y tree. */
+.phone .ph-review__status:empty {
+  height: 0;
+  margin-bottom: -0.8rem;
+}
+
+.phone .ph-review__status--failed {
+  padding: 0.8rem 1.2rem;
+  border-left: 4px solid var(--danger);
+  border-radius: 0.6rem;
+  background: var(--surface-hi);
+}
+
+.phone .ph-review__progress {
+  width: 100%;
+  height: 0.6rem;
+  accent-color: var(--ok);
+}
+
+.phone .ph-review__do {
+  display: flex;
+  gap: 1rem;
+}
+
+.phone .ph-btn.ph-review__undo {
+  flex: none;
+  border-radius: 1.2rem;
+}
+
+.phone .ph-review__undo:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.phone .ph-review__add {
+  flex: 1 1 auto;
+  min-height: 5.2rem;
+  padding: 0 1.6rem;
+  border-radius: 1.2rem;
+  font-size: var(--ph-fs);
+  font-weight: 600;
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.phone .ph-review__add:disabled {
+  background: var(--surface-hi);
+  color: var(--muted);
+  cursor: default;
+}
+
+.phone .ph-review__ask {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  font-size: var(--ph-fs-sm);
+}
+
+.phone .ph-review__ask > p {
+  grid-column: 1 / -1;
+}
+
+.phone .ph-btn.ph-review__yes {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* On its side a phone has ~350px of height, and less with the keyboard up. */
+@media (max-height: 500px) {
+  .phone .ph-tray {
+    max-height: 6.4rem;
+    padding-top: 0.6rem;
+  }
+
+  .phone .ph-tray__hint {
+    display: none;
+  }
+
+  .phone .ph-review__foot {
+    padding-top: 0.6rem;
+    padding-bottom: calc(0.6rem + env(safe-area-inset-bottom, 0px));
+  }
+}

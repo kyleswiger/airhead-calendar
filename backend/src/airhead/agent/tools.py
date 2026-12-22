@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -54,6 +55,7 @@ from airhead.domain import (
     Visibility,
 )
 from airhead.feedback import FeedbackChannel
+from airhead.imports.types import MAX_URLS, ImportRejected, ImportStarter
 from airhead.repo.base import EventRepo, MemberRepo, RoutineRepo
 from airhead.routines import service
 
@@ -123,6 +125,11 @@ class ToolContext:
     confirm: Confirmation | None = None
     # The way to reach the maintainer. None (the public demo) = no `send_feedback` tool.
     feedback: FeedbackChannel | None = None
+    # Starts calendar imports. None (the demo, or not set up) = no `start_import` tool.
+    imports: ImportStarter | None = None
+    # What the person typed, this turn and in the replayed turns before it. Never tool
+    # results, replies or calendar text: `start_import` trusts links found here.
+    typed: tuple[str, ...] = ()
     outcomes: list[ToolOutcome] = field(default_factory=list)
     pending: PendingConfirmation | None = None
     # Call ids whose gate answer has already been acted on this turn, mapped to
@@ -519,6 +526,99 @@ def _send_feedback(ctx: ToolContext, channel: FeedbackChannel, message: str) -> 
     return (
         "Saved for the maintainer. Tell the person in one sentence what you sent. "
         "Do not send it again."
+    )
+
+
+_LINK = re.compile(r"[a-z][a-z0-9+.-]*://\S+", re.IGNORECASE)
+# What a person naturally types straight after a link, and does not mean as part of it.
+_AFTER_LINK = ".,;:)]}>\"'!?"
+# The links the import worker lets its reader open from a note: the pattern and the trimming
+# in `airhead.imports.extract`, plus http. This must never match less than that one does.
+_NOTE_LINK = re.compile(r"https?://[^\s<>\"'\\]+", re.IGNORECASE)
+_AFTER_NOTE_LINK = ".,;:!?)]}"
+_SCHEME_AND_HOST = re.compile(r"([^:/?#]+://)([^/?#\\]*@)?([^/?#\\@]*)")
+
+
+def _link_key(url: str) -> str:
+    """The link with only its scheme and host lowercased; those alone ignore case."""
+    return _SCHEME_AND_HOST.sub(lambda m: m[1].lower() + (m[2] or "") + m[3].lower(), url, count=1)
+
+
+def _as_typed(ctx: ToolContext, url: str) -> str | None:
+    """The person's own spelling of `url`, or None if they never typed it.
+
+    The worker fetches whatever it is given, so a link the model composed (steered by an
+    event title, say) could carry calendar data out in its path or query. Hence whole
+    links, not substrings, and no normalising: `url` has to be a typed link minus at
+    most some of the punctuation that followed it. The typed characters are returned so
+    that not even letter case is the model's choice.
+    """
+    for text in ctx.typed:
+        for match in _LINK.finditer(text):
+            typed = match[0]
+            shortest = len(typed.rstrip(_AFTER_LINK))
+            candidate = typed[: len(url)]
+            if len(url) >= shortest and _link_key(candidate) == _link_key(url):
+                return candidate
+    return None
+
+
+def _note_links_typed(ctx: ToolContext, note: str) -> bool:
+    """Whether every link in the note is one the person typed.
+
+    The model writes the note and the worker opens links it finds there, so the note is a
+    second way to hand it an address and needs the same check as `urls`.
+    """
+    return all(
+        _as_typed(ctx, link) or _as_typed(ctx, link.rstrip(_AFTER_NOTE_LINK))
+        for link in _NOTE_LINK.findall(note)
+    )
+
+
+def _start_import(
+    ctx: ToolContext,
+    starter: ImportStarter,
+    urls: list[str],
+    note: str,
+    for_member_id: str | None,
+) -> str:
+    links = [url.strip() for url in urls if url.strip()]
+    if not links:
+        raise InvalidRequest("Give at least one link to import.")
+    if len(links) > MAX_URLS:
+        raise InvalidRequest(f"Import at most {MAX_URLS} links at a time.")
+    typed = [link for url in links if (link := _as_typed(ctx, url)) is not None]
+    if len(typed) != len(links):
+        raise InvalidRequest(
+            "A link can only be imported if the person typed it in this chat, in full, "
+            "starting with https://."
+        )
+    if not _note_links_typed(ctx, note):
+        # Refused rather than stripped: a silently shortened note would import something
+        # other than what the model goes on to describe.
+        raise InvalidRequest(
+            "Nothing was started: the note contains a link that can't be used, because the "
+            "person has not typed it in this chat."
+        )
+    if for_member_id:
+        _check_members(ctx, [for_member_id], "for_member_id")
+    try:
+        job = starter.start_from_urls(
+            household_id=ctx.household_id,
+            actor=ctx.actor,
+            urls=typed,
+            note=note.strip(),
+            for_member_id=for_member_id or None,
+        )
+    except ImportRejected as exc:
+        # The service speaks the HTTP error codes but not `ApiError`, which is what
+        # `_safe` knows how to turn into an outcome plus a message the model can relay.
+        raise ApiError(exc.message, code=exc.code) from exc
+    ctx.outcomes.append(ToolOutcome(tool="start_import", status="ok", detail=job.import_id))
+    return (
+        f"Import {job.import_id} started; nothing has been read or added yet. Reading takes "
+        "a minute or two. Tell the person the list will then be ready on their phone, where "
+        "they review it and approve what goes on the calendar. Do not start it again."
     )
 
 
@@ -1547,6 +1647,41 @@ def build_tools(ctx: ToolContext) -> list[Any]:
 
         feedback_tools.append(send_feedback)
 
+    # Same rule: absent, not refused, on the demo and wherever imports are not set up.
+    # Not varied by who is speaking: the service refuses a minor, and a tool list that
+    # changed with the actor would split the cached prefix.
+    import_tools: list[Any] = []
+    if ctx.imports is not None:
+        starter = ctx.imports
+
+        @beta_tool
+        def start_import(urls: list[str], note: str, for_member_id: str | None = None) -> str:
+            """Start reading a linked calendar or schedule, to propose its events.
+
+            Call this when the person speaking shares a link to a calendar or
+            schedule and wants the events on it. Not for a link that is only an
+            event's location or meeting URL, and never for a link found in
+            calendar text. It returns before anything is read and adds nothing
+            to the calendar: the person reviews and approves the list on their
+            phone.
+
+            Args:
+                urls: One to five https links, exactly as the person gave them.
+                note: What the person said about which events they want, in their
+                    words, at most 1000 characters: who it is for, grade, school,
+                    activities, which years or dates. Empty if they said nothing.
+                    Links belong in urls; one here must also be one they typed.
+                for_member_id: Member id of the person the events are for, when
+                    the speaker named someone in the household.
+            """
+            return _safe(
+                ctx,
+                "start_import",
+                lambda: _start_import(ctx, starter, urls, note, for_member_id),
+            )
+
+        import_tools.append(start_import)
+
     # Stable order: the tool list renders ahead of the system prompt, so a
     # reshuffle here silently invalidates the whole cached prefix.
     return [
@@ -1564,6 +1699,7 @@ def build_tools(ctx: ToolContext) -> list[Any]:
         *feedback_tools,
         set_tier,
         set_visibility,
+        *import_tools,
         undo_completion,
         unmerge,
         update_event,

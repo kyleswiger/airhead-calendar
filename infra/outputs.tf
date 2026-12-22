@@ -69,3 +69,13 @@ output "feedback_email_subscribed" {
   description = "Whether an email subscription exists. It still has to be confirmed from the link SNS sends."
   value       = length(aws_sns_topic_subscription.feedback_email) > 0
 }
+
+output "import_function_name" {
+  description = "Name of the calendar-import worker Lambda (invoked asynchronously by the api and agent functions)."
+  value       = aws_lambda_function.imports.function_name
+}
+
+output "import_bucket" {
+  description = "Short-lived upload bucket for calendar imports. Objects expire after one day."
+  value       = aws_s3_bucket.imports.bucket
+}

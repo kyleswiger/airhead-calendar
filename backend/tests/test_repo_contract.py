@@ -167,6 +167,33 @@ class TestExternalId:
         assert repos.events.get_by_external_id("src_2", "ext_1") is None
 
 
+class TestListBySource:
+    def test_finds_everything_one_source_made_in_order(self, repos):
+        def imported(n: int, **overrides) -> Event:
+            source = EventSource(
+                kind=SourceKind.IMPORT,
+                source_id=overrides.pop("source_id", "imp_1"),
+                external_id=f"d_{n}",
+            )
+            return make_event(event_id=f"evt_{9 - n}", source=source, **overrides)
+
+        for n in (3, 1, 2):
+            repos.events.put(imported(n))
+        repos.events.put(imported(4, source_id="imp_2"))
+        repos.events.put(imported(5, household_id="hh_other"))
+        repos.events.put(make_event(event_id="evt_native", source=EventSource(SourceKind.NATIVE)))
+        repos.events.delete(HH, "evt_7", at=WINDOW_START)
+
+        found = repos.events.list_by_source(HH, "imp_1")
+
+        assert [e.source.external_id for e in found] == ["d_1", "d_2", "d_3"]
+        assert [e.is_deleted for e in found] == [False, True, False]
+        assert found[0].source.kind is SourceKind.IMPORT
+
+    def test_unknown_source_is_empty(self, repos):
+        assert repos.events.list_by_source(HH, "imp_nope") == []
+
+
 class TestRange:
     def test_inside_the_window_is_returned(self, repos):
         repos.events.put(make_event())

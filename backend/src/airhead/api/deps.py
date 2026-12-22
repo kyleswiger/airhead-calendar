@@ -22,8 +22,13 @@ from fastapi import Depends, Header, Request
 from airhead.api.errors import NotFound, Unauthorized
 from airhead.domain import Member
 from airhead.feedback import FeedbackChannel, FeedbackNotifier, SnsFeedbackNotifier
+from airhead.imports.launch import LambdaLauncher, Launcher, LocalLauncher
+from airhead.imports.service import ImportService
+from airhead.imports.types import ImportStarter
+from airhead.imports.uploads import FileStore, InMemoryFileStore, S3FileStore
 from airhead.repo.base import EventRepo, MemberRepo, RoutineRepo, SourceRepo
 from airhead.repo.feedback import FeedbackRepo
+from airhead.repo.imports import ImportRepo
 from airhead.repo.turns import TurnRepo
 
 log = logging.getLogger("airhead.api.deps")
@@ -88,17 +93,28 @@ class Settings:
     # no owner = the agent refers to the maintainer without a name.
     feedback_topic_arn: str | None = None
     feedback_owner_member_id: str | None = None
+    # Calendar import (docs/IMPORT-CONTRACT.md): off until both of these exist.
+    import_bucket: str | None = None
+    import_function: str | None = None
+    # Canned drafts, no model, no network. Development only, see `get_settings`.
+    import_fake: bool = False
+    # Read by the import worker alone.
+    import_model: str = "us.anthropic.claude-sonnet-4-6"
+    import_effort: str = "medium"
+    import_max_tokens: int = 32000
 
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    backend = os.environ.get("AIRHEAD_REPO_BACKEND", "dynamodb")
+    agent_model = os.environ.get("AIRHEAD_AGENT_MODEL", "us.anthropic.claude-sonnet-4-6")
     return Settings(
         household_id=os.environ.get("AIRHEAD_HOUSEHOLD_ID", "hh_1"),
         tz=os.environ.get("AIRHEAD_TZ", "America/New_York"),
-        backend=os.environ.get("AIRHEAD_REPO_BACKEND", "dynamodb"),
+        backend=backend,
         table_name=os.environ.get("AIRHEAD_TABLE", "airhead"),
         sqlite_path=os.environ.get("AIRHEAD_SQLITE_PATH", ":memory:"),
-        agent_model=os.environ.get("AIRHEAD_AGENT_MODEL", "us.anthropic.claude-sonnet-4-6"),
+        agent_model=agent_model,
         agent_effort=os.environ.get("AIRHEAD_AGENT_EFFORT", "medium"),
         agent_max_tokens=int(os.environ.get("AIRHEAD_AGENT_MAX_TOKENS", "16000")),
         family_household_id=os.environ.get("AIRHEAD_FAMILY_HOUSEHOLD_ID") or None,
@@ -108,14 +124,25 @@ def get_settings() -> Settings:
         family_daily_turns=_env_int("AIRHEAD_FAMILY_DAILY_TURNS", DEFAULT_FAMILY_DAILY_TURNS),
         feedback_topic_arn=os.environ.get("AIRHEAD_FEEDBACK_TOPIC_ARN") or None,
         feedback_owner_member_id=os.environ.get("AIRHEAD_FEEDBACK_OWNER_MEMBER_ID") or None,
+        import_bucket=os.environ.get("AIRHEAD_IMPORT_BUCKET") or None,
+        import_function=os.environ.get("AIRHEAD_IMPORT_FUNCTION") or None,
+        # SQLite only, so a stray variable can never put made-up events in front of the
+        # real household.
+        import_fake=os.environ.get("AIRHEAD_IMPORT_FAKE") == "1" and backend == "sqlite",
+        import_model=os.environ.get("AIRHEAD_IMPORT_MODEL") or agent_model,
+        import_effort=os.environ.get("AIRHEAD_IMPORT_EFFORT") or "medium",
+        import_max_tokens=_env_int("AIRHEAD_IMPORT_MAX_TOKENS", 32000),
     )
 
 
 @lru_cache(maxsize=1)
-def _repos() -> tuple[EventRepo, MemberRepo, SourceRepo, TurnRepo, RoutineRepo, FeedbackRepo]:
+def _repos() -> tuple[
+    EventRepo, MemberRepo, SourceRepo, TurnRepo, RoutineRepo, FeedbackRepo, ImportRepo
+]:
     settings = get_settings()
     if settings.backend == "sqlite":
         from airhead.repo.feedback import SqliteFeedbackRepo
+        from airhead.repo.imports import SqliteImportRepo
         from airhead.repo.sqlite import (
             SqliteEventRepo,
             SqliteMemberRepo,
@@ -133,6 +160,7 @@ def _repos() -> tuple[EventRepo, MemberRepo, SourceRepo, TurnRepo, RoutineRepo, 
             SqliteTurnRepo(conn),
             SqliteRoutineRepo(conn),
             SqliteFeedbackRepo(conn),
+            SqliteImportRepo(conn),
         )
 
     # Imported lazily: this is the only line in the API package that pulls in boto3.
@@ -143,6 +171,7 @@ def _repos() -> tuple[EventRepo, MemberRepo, SourceRepo, TurnRepo, RoutineRepo, 
         DynamoSourceRepo,
     )
     from airhead.repo.feedback import DynamoFeedbackRepo
+    from airhead.repo.imports import DynamoImportRepo
     from airhead.repo.turns import DynamoTurnRepo
 
     table = settings.table_name
@@ -153,6 +182,7 @@ def _repos() -> tuple[EventRepo, MemberRepo, SourceRepo, TurnRepo, RoutineRepo, 
         DynamoTurnRepo(table),
         DynamoRoutineRepo(table),
         DynamoFeedbackRepo(table),
+        DynamoImportRepo(table),
     )
 
 
@@ -246,6 +276,10 @@ def get_feedback_repo() -> FeedbackRepo:
     return _repos()[5]
 
 
+def get_import_repo() -> ImportRepo:
+    return _repos()[6]
+
+
 @lru_cache(maxsize=1)
 def _sns_notifier(topic_arn: str) -> FeedbackNotifier:
     # Cached for its client, which warm invocations reuse.
@@ -284,6 +318,93 @@ def get_feedback_channel(
         cognito_sub=claims.get("sub"),
         owner_member_id=get_settings().feedback_owner_member_id,
     )
+
+
+# The import worker's own settings carry the bucket but not the function name, so each of
+# these answers for its variable alone and `ImportService.enabled` asks for both.
+@lru_cache(maxsize=1)
+def _s3_files(bucket: str, region: str) -> FileStore:
+    return S3FileStore(bucket, region=region)
+
+
+@lru_cache(maxsize=1)
+def _fake_files() -> FileStore:
+    return InMemoryFileStore()
+
+
+@lru_cache(maxsize=1)
+def _lambda_launcher(function_name: str) -> Launcher:
+    return LambdaLauncher(function_name)
+
+
+def get_import_files() -> FileStore | None:
+    settings = get_settings()
+    if settings.import_fake:
+        return _fake_files()
+    return _s3_files(settings.import_bucket, settings.region) if settings.import_bucket else None
+
+
+def get_import_launcher(
+    imports: Annotated[ImportRepo, Depends(get_import_repo)],
+    events: Annotated[EventRepo, Depends(get_event_repo)],
+    members: Annotated[MemberRepo, Depends(get_member_repo)],
+    files: Annotated[FileStore | None, Depends(get_import_files)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
+    tz: Annotated[str, Depends(get_tz)],
+) -> Launcher | None:
+    settings = get_settings()
+    if not settings.import_fake:
+        return _lambda_launcher(settings.import_function) if settings.import_function else None
+
+    def run(household_id: str, import_id: str) -> None:
+        from airhead.imports.fake import FakeExtractor
+        from airhead.imports.worker import run_job
+
+        run_job(
+            household_id,
+            import_id,
+            imports=imports,
+            events=events,
+            members=members,
+            files=files or _fake_files(),
+            extractor=FakeExtractor(delay_seconds=2),
+            clock=clock,
+            tz=tz,
+        )
+
+    return LocalLauncher(run, background=True)
+
+
+def get_import_service(
+    imports: Annotated[ImportRepo, Depends(get_import_repo)],
+    events: Annotated[EventRepo, Depends(get_event_repo)],
+    members: Annotated[MemberRepo, Depends(get_member_repo)],
+    files: Annotated[FileStore | None, Depends(get_import_files)],
+    launcher: Annotated[Launcher | None, Depends(get_import_launcher)],
+    clock: Annotated[Callable[[], datetime], Depends(get_clock)],
+    tz: Annotated[str, Depends(get_tz)],
+) -> ImportService:
+    return ImportService(
+        repo=imports,
+        events=events,
+        members=members,
+        clock=clock,
+        tz=tz,
+        files=files,
+        launcher=launcher,
+    )
+
+
+def get_import_starter(
+    demo: Annotated[bool, Depends(is_demo_realm)],
+    service: Annotated[ImportService, Depends(get_import_service)],
+) -> ImportStarter | None:
+    """How the agent may start an import, or None on the public demo and before setup.
+
+    None is what keeps `start_import` out of the tool list altogether; whether the acting
+    member is an adult is the service's to check.
+    """
+    return None if demo or not service.enabled else service
 
 
 @lru_cache(maxsize=1)
@@ -329,6 +450,7 @@ def get_agent_deps(
     members: Annotated[MemberRepo, Depends(get_member_repo)],
     routines: Annotated[RoutineRepo, Depends(get_routine_repo)],
     feedback: Annotated[FeedbackChannel | None, Depends(get_feedback_channel)],
+    imports: Annotated[ImportStarter | None, Depends(get_import_starter)],
 ) -> Any:
     settings = get_settings()
     return runner.AgentDeps(
@@ -340,6 +462,7 @@ def get_agent_deps(
         effort=settings.agent_effort,
         max_tokens=settings.agent_max_tokens,
         feedback=feedback,
+        imports=imports,
     )
 
 

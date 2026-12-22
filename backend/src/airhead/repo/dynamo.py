@@ -9,6 +9,7 @@ Key layout, all in one table:
                    SK = SOURCE#<sourceId>
                    SK = ROUTINE#<routineId>
                    SK = RCOMP#<routineId>#<doneOn>#<completionId>   one completion
+                   SK = IMPORT#<importId>             see `airhead.repo.imports`
 
 The completion sort key embeds the ISO date so a `begins_with` on the routine
 prefix comes back already in `done_on` order - the order the observed-interval
@@ -44,6 +45,7 @@ from typing import Any
 
 import boto3
 from boto3.dynamodb.conditions import Key
+from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from airhead.domain import (
@@ -78,6 +80,15 @@ OVERLAP_LOOKBACK = timedelta(days=30)
 # Sorts after every character DynamoDB will put in a sort key, so it closes a
 # `between` upper bound without excluding anything at the boundary itself.
 _HIGH = "\uffff"
+
+
+# botocore's defaults (60s per read, up to ten attempts) outlive every Lambda here: a hung
+# call would kill the function before it could report, or record, that anything failed.
+_CLIENT_CONFIG = Config(connect_timeout=2, read_timeout=5, retries={"total_max_attempts": 4})
+
+
+def dynamo_resource() -> Any:
+    return boto3.resource("dynamodb", config=_CLIENT_CONFIG)
 
 
 def _utc_now() -> datetime:
@@ -143,7 +154,7 @@ class _DynamoRepo:
     def table(self) -> Any:
         # Built lazily so importing this module never needs credentials, and so a
         # moto mock entered after construction is the one that gets used.
-        resource = self._resource or boto3.resource("dynamodb")
+        resource = self._resource or dynamo_resource()
         return resource.Table(self.table_name)
 
     def _query_all(self, **kwargs: Any) -> Iterator[dict[str, Any]]:
@@ -266,6 +277,18 @@ class DynamoEventRepo(_DynamoRepo):
             )
         items = response.get("Items", [])
         return _item_to_event(items[0]) if items else None
+
+    def list_by_source(self, household_id: str, source_id: str) -> list[Event]:
+        with _translate():
+            items = list(
+                self._query_all(
+                    IndexName="GSI1",
+                    KeyConditionExpression=Key("GSI1PK").eq(f"SRC#{source_id}"),
+                )
+            )
+        # The index is not partitioned by household, so the scope is applied here.
+        events = [_item_to_event(i) for i in items if i["householdId"] == household_id]
+        return sorted(events, key=lambda e: (e.source.external_id or "", e.event_id))
 
     def _resolve_sk(self, household_id: str, event_id: str) -> str | None:
         with _translate():
