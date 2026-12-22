@@ -39,6 +39,7 @@ import {
   parseApiError,
   parseCompletions,
   parseEstimate,
+  parseFeedbackReceipt,
   parseMember,
   parseRoutineEnvelope,
   parseRoutines,
@@ -53,6 +54,8 @@ import type {
   CreateRoutineBody,
   EstimateResponse,
   EventRow,
+  FeedbackBody,
+  FeedbackReceipt,
   Member,
   Routine,
   RoutinePatch,
@@ -435,4 +438,21 @@ export async function estimateRoutine(
   const body: { name: string; context?: string } = { name };
   if (context !== undefined && context.length > 0) body.context = context;
   return parseEstimate(await postJson(`${ROUTINES}/estimate`, body, signal));
+}
+
+/* ------------------------------------------------------------ feedback -- */
+
+const FIXTURE_FEEDBACK_MS = 400;
+
+/**
+ * A note to whoever looks after this deployment (`docs/FEEDBACK-CONTRACT.md`),
+ * from the acting member. The demo realm answers 403; the phone shell does not
+ * offer the form there at all. Fixture mode sends nothing, and the form says so.
+ */
+export async function sendFeedback(body: FeedbackBody, signal?: AbortSignal): Promise<FeedbackReceipt> {
+  if (usingFixture) {
+    await new Promise((resolve) => setTimeout(resolve, FIXTURE_FEEDBACK_MS));
+    return { feedbackId: "fb_fixture", createdAt: new Date().toISOString() };
+  }
+  return parseFeedbackReceipt(await postJson("/api/feedback", body, signal));
 }
