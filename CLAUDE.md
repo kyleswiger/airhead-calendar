@@ -2,7 +2,7 @@
 
 Family calendar for a wall-mounted kitchen touchscreen: relevance tiers (work noise collapses to a
 busy band) + an agentic chat interface (Claude via Bedrock). Public repo, no deployment values committed.
-Spec: `docs/PRD.md`; contracts: `docs/M1-CONTRACT.md`, `docs/M2-CONTRACT.md`, `docs/ROUTINES-CONTRACT.md`, `docs/FEEDBACK-CONTRACT.md`, `docs/IMPORT-CONTRACT.md`.
+Spec: `docs/PRD.md`; queue: `docs/ROADMAP.md`; contracts: `docs/M1-CONTRACT.md`, `docs/M2-CONTRACT.md`, `docs/ROUTINES-CONTRACT.md`, `docs/FEEDBACK-CONTRACT.md`, `docs/IMPORT-CONTRACT.md`.
 
 ## Layout
 - `backend/` — Python 3.12+, FastAPI + Mangum. `src/airhead/`: `api/` (routes, `deps.py` = env Settings),

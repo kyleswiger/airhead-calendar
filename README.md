@@ -264,9 +264,9 @@ three simultaneous turns in a three-person household something is wrong.
 
 ## Status
 
-M2 in progress — agent: tool loop, chat on screen, create/delete/get-day. Exit criteria is
-S3: "add soccer thursday 4pm" works end to end. See the milestone table in the PRD for
-what's next.
+M0 to M2 are done and released; the phone surface, routines, family sign-in, feedback and
+calendar import have shipped since (see `CHANGELOG.md`). What is next, and what it is waiting
+on, is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## License
 
