@@ -153,6 +153,27 @@ jobs:
             --query '{Function: FunctionName, Sha256: CodeSha256}' --output table
           aws lambda wait function-updated-v2 --function-name "$fn"
 
+      - name: Update triage function
+        # Feedback triage's worker (infra/triage.tf), on the same terms as the
+        # import worker above: AIRHEAD_TRIAGE_FUNCTION on the api function is
+        # the record that it has been applied. Unset is skipped with a notice;
+        # once set, a failed update fails the deploy.
+        run: |
+          fn="$(aws lambda get-function --function-name airhead-api \
+                  --query 'Configuration.Environment.Variables.AIRHEAD_TRIAGE_FUNCTION' \
+                  --output text)"
+          if [[ -z "$fn" || "$fn" == "None" ]]; then
+            echo "::notice::feedback triage is not applied yet (AIRHEAD_TRIAGE_FUNCTION" \
+                 "is unset on airhead-api). Skipping - run 'terraform apply' in infra/," \
+                 "then re-run this workflow to ship the worker's code."
+            exit 0
+          fi
+          aws lambda update-function-code \
+            --function-name "$fn" \
+            --zip-file fileb://backend/build/api.zip \
+            --query '{Function: FunctionName, Sha256: CodeSha256}' --output table
+          aws lambda wait function-updated-v2 --function-name "$fn"
+
   frontend:
     needs: changes
     if: needs.changes.outputs.frontend == 'true' || github.event_name == 'workflow_dispatch'

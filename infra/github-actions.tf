@@ -57,6 +57,7 @@ module "github_actions" {
         aws_lambda_function.api.arn,
         aws_lambda_function.agent.arn,
         aws_lambda_function.imports.arn,
+        aws_lambda_function.triage.arn,
       ]
     },
     {
@@ -105,6 +106,36 @@ module "github_actions" {
   tags = {
     Project = var.project
   }
+}
+
+# The feedback intake job (docs/FEEDBACK-TRIAGE-CONTRACT.md) reads the outbox: name-free
+# paraphrases under one partition key. The table also holds the family's calendar and the
+# notes as they were written, and this repo's Actions logs are public, so the condition is
+# the boundary, not a refinement. Query only: a Scan has no leading key to check, and
+# ForAllValues is true when the key is missing.
+#
+# Its own policy because the module's `policy_statements` objects have no `condition`
+# field, and Terraform drops an unknown attribute silently: put there, this would become
+# an unconditional Query on the whole table.
+data "aws_iam_policy_document" "github_actions_outbox" {
+  statement {
+    sid       = "ReadFeedbackOutbox"
+    effect    = "Allow"
+    actions   = ["dynamodb:Query"]
+    resources = [aws_dynamodb_table.airhead.arn]
+
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "dynamodb:LeadingKeys"
+      values   = ["OUTBOX#FEEDBACK"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "github_actions_outbox" {
+  name   = "feedback-outbox"
+  role   = module.github_actions.role_name
+  policy = data.aws_iam_policy_document.github_actions_outbox.json
 }
 
 variable "create_github_oidc_provider" {

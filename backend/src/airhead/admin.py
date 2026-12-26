@@ -7,6 +7,9 @@
     .venv/bin/python -m airhead.admin move-event --from hh_1 --to hh_family \\
         --event evt_... --owner mem_kim
     .venv/bin/python -m airhead.admin list-feedback --household hh_family --limit 20
+    .venv/bin/python -m airhead.admin triage-feedback --household hh_family --dry-run
+    .venv/bin/python -m airhead.admin mark-feedback --household hh_family \\
+        --id fb_... --status manual
 
 Real names go in as arguments, never into this repo (it is public). Runs with your own
 AWS credentials; the table name comes from AIRHEAD_TABLE (default `airhead`).
@@ -15,6 +18,7 @@ AWS credentials; the table name comes from AIRHEAD_TABLE (default `airhead`).
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from dataclasses import replace
@@ -23,9 +27,13 @@ from datetime import UTC, datetime
 from airhead.domain import Member, MemberRole
 from airhead.repo.dynamo import DynamoEventRepo, DynamoMemberRepo
 from airhead.repo.feedback import DEFAULT_LIMIT, DynamoFeedbackRepo
+from airhead.triage import worker
+from airhead.triage.outbox import DynamoOutboxRepo
 
 _MEMBER_ID = re.compile(r"^mem_[a-z0-9_]{1,40}$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+# More notes than the daily cap lets a household keep in the year they are stored.
+_ALL_NOTES = 10_000
 
 
 def _add_member(args: argparse.Namespace) -> int:
@@ -87,9 +95,51 @@ def _list_feedback(args: argparse.Namespace) -> int:
         via = f"{note.source}/{note.surface or '-'}"
         sent = "notified" if note.notified else "not-notified"
         when = note.created_at.isoformat(timespec="seconds")
-        print(f"{when}\t{note.member_id}\t{via}\t{sent}")
+        status = note.triage_status or "-"
+        print(f"{when}\t{note.member_id}\t{via}\t{sent}\t{status}\t{note.feedback_id}")
         for line in note.text.splitlines():
             print(f"    {line}")
+    return 0
+
+
+def _triage_feedback(args: argparse.Namespace) -> int:
+    """One sweep of the triage worker, here instead of in its Lambda."""
+    swept = worker.run_sweep(
+        args.household,
+        notes=DynamoFeedbackRepo(),
+        members=DynamoMemberRepo(),
+        outbox=DynamoOutboxRepo(),
+        paraphrase=worker.build_paraphraser(),
+        clock=lambda: datetime.now(UTC),
+        tz=os.environ.get("AIRHEAD_TZ", "America/New_York"),
+        dry_run=args.dry_run,
+    )
+    for result in swept.results:
+        print("\t".join(filter(None, [result.feedback_id, result.status, result.reason])))
+    return 1 if any(r.status in (worker.ERROR, worker.STORE_ERROR) for r in swept.results) else 0
+
+
+def _mark_feedback(args: argparse.Namespace) -> int:
+    repo = DynamoFeedbackRepo()
+    recent = repo.list_recent(args.household, limit=_ALL_NOTES)
+    note = next((n for n in recent if n.feedback_id == args.id), None)
+    if note is None:
+        print(f"{args.id} not found in {args.household}", file=sys.stderr)
+        return 1
+    if args.status == worker.RETRY:
+        repo.clear_triage(note)
+    else:
+        repo.mark_triage(
+            note, status=args.status, at=datetime.now(UTC), attempts=note.triage_attempts
+        )
+    print(f"{note.feedback_id}: {note.triage_status or '-'} -> {args.status}")
+    if note.triage_status == worker.PUBLISHED:
+        # The status is a record, not a recall.
+        print(
+            "This note was already published: its outbox record, and any issue filed from it, "
+            "are still there.",
+            file=sys.stderr,
+        )
     return 0
 
 
@@ -127,6 +177,24 @@ def main(argv: list[str] | None = None) -> int:
     fb.add_argument("--household", required=True)
     fb.add_argument("--limit", type=_positive_int, default=DEFAULT_LIMIT)
     fb.set_defaults(fn=_list_feedback)
+
+    tr = sub.add_parser("triage-feedback", help="run one triage sweep over untriaged notes")
+    tr.add_argument("--household", required=True)
+    tr.add_argument(
+        "--dry-run", action="store_true", help="print what would happen (still calls the model)"
+    )
+    tr.set_defaults(fn=_triage_feedback)
+
+    mk = sub.add_parser("mark-feedback", help="set a note's triage status by hand")
+    mk.add_argument("--household", required=True)
+    mk.add_argument("--id", required=True)
+    mk.add_argument(
+        "--status",
+        choices=[worker.MANUAL, worker.HELD, worker.PRIVATE, worker.NOTED, worker.RETRY],
+        required=True,
+        help="retry = untriaged again, for the next sweep to pick up",
+    )
+    mk.set_defaults(fn=_mark_feedback)
 
     args = parser.parse_args(argv)
     return int(args.fn(args))

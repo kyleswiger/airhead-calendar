@@ -1,0 +1,209 @@
+# Feedback factory: family note -> groomed issue -> roadmap PR.
+# Contract: docs/FEEDBACK-TRIAGE-CONTRACT.md. The groomer's brief: .github/prompts/feedback-groom.md.
+#
+#   schedule / dispatch            intake -> groom (one matrix leg per issue intake filed)
+#   dispatch with `issue`          groom that issue
+#   `needs-grooming` label added   groom that issue
+#
+# In `groom` the model never holds a token and runs no commands. It reads the checkout and the
+# files `prepare` wrote, and leaves files behind; `apply` checks those and makes every GitHub and
+# git change itself (backend/src/airhead/triage/groom.py). Pattern rules on `gh` commands were not
+# enough: an allowed command can print its own token (`--jq env.GH_TOKEN`).
+#
+# `groom` must never get `id-token: write`. The deploy role trusts any job on main that can mint an
+# OIDC token, and this one runs a model over issue text. `intake` has it and runs no model.
+#
+# THE ROADMAP PR NEEDS A CLOSE AND REOPEN BEFORE IT CAN MERGE. That is the price of the line above:
+# without an OIDC token there is no Claude GitHub App token, only the job's GITHUB_TOKEN, and
+# GitHub starts no `pull_request` workflows for a PR opened, or a commit pushed, with that. The
+# required checks stay missing until a person closes and reopens the PR, and again after each later
+# grooming run pushes to it. So: reopen once, when ready to merge.
+#
+# No loops: label changes and issues created with GITHUB_TOKEN start no workflows. That is also why
+# `groom` runs off intake's output rather than off the label intake puts on its new issues.
+name: Feedback
+
+on:
+  schedule:
+    - cron: "23 * * * *" # hourly, away from the top of the hour when schedules are delayed
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Issue number to groom (empty: run intake, then groom what it files)"
+        required: false
+        type: string
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+# One run at a time: every groom rewrites the same branch. A run for some other label does nothing,
+# so it gets a group of its own instead of a place in this queue. `queue: max` keeps every waiting
+# run; the default keeps only the newest and would drop issues labelled in a burst. (actionlint
+# 1.7.12 does not know the `queue` key yet and reports it; GitHub's workflow syntax has it.)
+concurrency:
+  group: ${{ (github.event_name != 'issues' || github.event.label.name == 'needs-grooming') && 'feedback' || format('feedback-ignored-{0}', github.run_id) }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  intake:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.issue)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      id-token: write # to assume the deploy role, whose only table access is the outbox
+    outputs:
+      created: ${{ steps.intake.outputs.created }}
+      count: ${{ steps.intake.outputs.count }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_ACTIONS_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+
+      - name: Check that triage is applied
+        # Same record deploy.yml uses: Terraform sets this variable in the apply that creates the
+        # triage function and lets this role query the outbox. Before that there is nothing to
+        # read and the query would be denied, so an hourly run must end green, not red.
+        id: infra
+        run: |
+          fn="$(aws lambda get-function --function-name airhead-api \
+                  --query 'Configuration.Environment.Variables.AIRHEAD_TRIAGE_FUNCTION' \
+                  --output text)"
+          if [[ -z "$fn" || "$fn" == "None" ]]; then
+            echo "::notice::feedback triage is not applied yet (AIRHEAD_TRIAGE_FUNCTION is unset on airhead-api). Nothing to do."
+            echo "applied=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "applied=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v7
+        if: steps.infra.outputs.applied == 'true'
+        with:
+          python-version: "3.13"
+
+      - name: Install
+        if: steps.infra.outputs.applied == 'true'
+        run: pip install --quiet boto3 ./backend
+
+      - name: File issues from the outbox
+        id: intake
+        if: steps.infra.outputs.applied == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m airhead.triage.intake --repo "$GITHUB_REPOSITORY"
+
+  groom:
+    needs: intake
+    # `!cancelled()` because intake is skipped for the single-issue triggers, which would otherwise
+    # skip this job too. An unset or zero count compares as 0, so an empty matrix is never expanded.
+    if: >-
+      !cancelled() && (
+        needs.intake.outputs.count > 0 ||
+        (github.event_name == 'workflow_dispatch' && inputs.issue) ||
+        (github.event_name == 'issues' &&
+          github.event.label.name == 'needs-grooming' &&
+          !contains(github.event.issue.labels.*.name, 'groomed'))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # No `id-token: write` and no AWS credentials here. See the top of the file.
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        issue: ${{ fromJSON(needs.intake.outputs.created || format('["{0}"]', github.event.issue.number || inputs.issue)) }}
+    steps:
+      - name: Check the issue number
+        # Everything below uses this step's output, never the raw value.
+        id: issue
+        env:
+          ISSUE: ${{ matrix.issue }}
+        run: |
+          if [[ ! "$ISSUE" =~ ^[1-9][0-9]{0,8}$ ]]; then
+            echo "::error::the issue must be a plain number"
+            exit 1
+          fi
+          echo "number=$ISSUE" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0 # every branch: `prepare` puts the rolling one on top of main
+          persist-credentials: false # only `apply` pushes, with its own
+
+      - uses: actions/setup-python@v7
+        id: python
+        with:
+          python-version: "3.13"
+
+      # Called by its full path from here on. With `allowed_non_write_users` set, the Claude action
+      # puts /usr/bin and /bin in front of PATH for every later step, so a bare `python` in Apply
+      # would be the system one, without the package. (git and gh live in /usr/bin either way.)
+      - name: Install
+        env:
+          PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          "$PYTHON" -m pip install --quiet ./backend
+
+      # `-I` runs the installed package and never imports from the checkout, where the
+      # model could have left a file.
+      - name: Prepare
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ steps.issue.outputs.number }}
+          PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          "$PYTHON" -I -m airhead.triage.groom prepare --repo "$GITHUB_REPOSITORY" --issue "$ISSUE" --dir .groom
+
+      - name: Groom
+        if: steps.prepare.outputs.skip != 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The action itself needs a token and, without this one, would ask for an OIDC token. It
+          # also puts it in the environment of the Claude process. No tool can read it there:
+          # there is no Bash, and the file tools stay inside the checkout.
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          # Grants nothing: the owner already has write access. Setting it is what makes the action
+          # treat the run as one that reads untrusted text: secrets are scrubbed from the
+          # environment of subprocesses, and the token stays out of .git/config.
+          allowed_non_write_users: ${{ github.repository_owner }}
+          prompt: |
+            Read `.github/prompts/feedback-groom.md` and follow it exactly.
+            The issue number is ${{ steps.issue.outputs.number }}.
+            The repository is ${{ github.repository }}.
+          # --tools is the complete list of tools that exist for this run. (Glob and Grep must be
+          # named: on Linux the default set leaves them out in favour of Bash.) dontAsk denies
+          # whatever no rule allows, instead of the action's default of letting a review decide;
+          # reading and searching inside the checkout is allowed, outside it is not. An `Edit` rule
+          # covers the Write tool too.
+          claude_args: >-
+            --model sonnet
+            --max-turns 80
+            --permission-mode dontAsk
+            --tools "Read,Glob,Grep,Edit,Write"
+            --allowedTools "Read(./**),Edit(.groom/out/**),Edit(docs/ROADMAP.md)"
+            --disallowedTools "Bash,WebFetch,WebSearch,mcp__*,Read(./.git/**),Read(//proc/**)"
+
+      - name: Apply
+        if: steps.prepare.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ steps.issue.outputs.number }}
+          PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          "$PYTHON" -I -m airhead.triage.groom apply --repo "$GITHUB_REPOSITORY" --issue "$ISSUE" --dir .groom
