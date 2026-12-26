@@ -68,6 +68,9 @@ def test_every_field_survives(backend: Backend) -> None:
         surface="phone",
         user_agent="Mozilla/5.0",
         cognito_sub="sub-1",
+        triage_status="held",
+        triaged_at=NOW + timedelta(minutes=1),
+        triage_attempts=2,
         created_at=NOW.replace(microsecond=123456),
     )
     backend.notes.put(note)
@@ -119,6 +122,68 @@ def test_mark_notified(backend: Backend) -> None:
     assert backend.notes.list_recent(HOUSEHOLD) == [replace(note, notified=True)]
 
 
+def test_untriaged_notes_are_oldest_first(backend: Backend) -> None:
+    for i in (2, 0, 3, 1):
+        backend.notes.put(make_note(f"fb_{i}", created_at=NOW - timedelta(minutes=9 - i)))
+    backend.notes.put(make_note("fb_done", triage_status="noted", triaged_at=NOW))
+    backend.notes.put(make_note("fb_old", created_at=NOW - timedelta(days=365)))
+    backend.notes.put(make_note("fb_other", household_id="hh_2"))
+    found = backend.notes.list_untriaged(HOUSEHOLD, limit=3)
+    assert [n.feedback_id for n in found] == ["fb_0", "fb_1", "fb_2"]
+
+
+def test_mark_triage(backend: Backend) -> None:
+    note = make_note(notified=True)
+    backend.notes.put(note)
+    backend.notes.mark_triage(note, status="published", at=NOW, attempts=1)
+    done = replace(note, triage_status="published", triaged_at=NOW, triage_attempts=1)
+    assert backend.notes.list_recent(HOUSEHOLD) == [done]
+    assert backend.notes.list_untriaged(HOUSEHOLD) == []
+
+
+def test_a_failed_attempt_leaves_the_note_untriaged(backend: Backend) -> None:
+    note = make_note()
+    backend.notes.put(note)
+    backend.notes.mark_triage(note, status=None, at=NOW, attempts=1)
+    assert backend.notes.list_untriaged(HOUSEHOLD) == [replace(note, triage_attempts=1)]
+
+
+def test_clear_triage(backend: Backend) -> None:
+    note = make_note(notified=True)
+    backend.notes.put(note)
+    backend.notes.mark_triage(note, status="held", at=NOW, attempts=2)
+    backend.notes.clear_triage(note)
+    assert backend.notes.list_untriaged(HOUSEHOLD) == [note]
+
+
+def test_triage_never_brings_a_note_back(backend: Backend) -> None:
+    with pytest.raises(RepoError):
+        backend.notes.mark_triage(make_note(), status="published", at=NOW, attempts=0)
+    with pytest.raises(RepoError):
+        backend.notes.clear_triage(make_note())
+    assert raw_rows(backend) == []
+
+
+def test_the_notification_and_triage_do_not_undo_each_other(backend: Backend) -> None:
+    """They run in different functions, each holding the note as it was first stored."""
+    note = make_note()
+    backend.notes.put(note)
+    backend.notes.mark_triage(note, status="noted", at=NOW, attempts=0)
+    backend.notes.mark_notified(note)
+    (stored,) = backend.notes.list_recent(HOUSEHOLD)
+    assert (stored.triage_status, stored.notified) == ("noted", True)
+
+
+def test_sqlite_gains_the_triage_columns_on_an_existing_table() -> None:
+    conn = connect(":memory:")
+    SqliteFeedbackRepo(conn).put(make_note())
+    for column in ("triage_status", "triaged_at", "triage_attempts"):
+        conn.execute(f"ALTER TABLE feedback DROP COLUMN {column}")
+    repo = SqliteFeedbackRepo(conn, clock=lambda: NOW)
+    assert repo.list_untriaged(HOUSEHOLD) == [make_note()]
+    conn.close()
+
+
 def test_dynamo_item_matches_the_contract(dynamo_resource: Any) -> None:
     DynamoFeedbackRepo(TEST_TABLE, resource=dynamo_resource).put(make_note())
     (item,) = dynamo_resource.Table(TEST_TABLE).scan()["Items"]
@@ -152,6 +217,7 @@ def test_dynamo_walks_every_page(dynamo_resource: Any) -> None:
         repo.put(make_note(f"fb_{i}", text="x" * 300_000, created_at=NOW + timedelta(seconds=i)))
     assert repo.count_since(HOUSEHOLD, since=NOW) == 6
     assert len(repo.list_recent(HOUSEHOLD, limit=6)) == 6
+    assert len(repo.list_untriaged(HOUSEHOLD, limit=6)) == 6
 
 
 def test_sqlite_errors_are_translated() -> None:

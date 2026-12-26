@@ -101,6 +101,11 @@ resource "aws_lambda_function" "api" {
       # the feature is off, which is how it ships before this stack is applied.
       AIRHEAD_IMPORT_BUCKET   = aws_s3_bucket.imports.bucket
       AIRHEAD_IMPORT_FUNCTION = aws_lambda_function.imports.function_name
+
+      # Feedback triage (triage.tf). The code does not read this: it is the record
+      # that triage.tf has been applied, which deploy.yml checks before updating
+      # the triage function.
+      AIRHEAD_TRIAGE_FUNCTION = aws_lambda_function.triage.function_name
     }
   }
 

@@ -224,6 +224,17 @@ variable "import_max_tokens" {
   }
 }
 
+variable "triage_max_tokens" {
+  description = "max_tokens for one feedback paraphrase (triage.tf): a small JSON object with a title of up to 80 characters and a summary of up to 400."
+  type        = number
+  default     = 600
+
+  validation {
+    condition     = var.triage_max_tokens >= 300 && var.triage_max_tokens <= 4096
+    error_message = "triage_max_tokens must be between 300 and 4096 - lower cuts the JSON off mid-object, which counts as a failed attempt."
+  }
+}
+
 variable "agent_model" {
   description = "Bedrock model id for the conversational agent, invoked through the legacy bedrock-runtime InvokeModel path (this account is not onboarded to bedrock-mantle, and Opus 5 is sales-gated). This is the `us.` cross-region inference profile id, not the bare foundation-model id. Changing it means also changing the ARN pair in iam.tf's agent_bedrock policy."
   type        = string

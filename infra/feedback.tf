@@ -2,7 +2,9 @@
 #
 # docs/FEEDBACK-CONTRACT.md. A signed-in family member sends a note from the phone
 # form or by asking the agent; the backend stores it in the table and publishes it
-# here, and SNS emails it to the one address subscribed below.
+# here, and SNS emails it to the one address subscribed below. The topic's second
+# subscriber is the triage function (triage.tf, docs/FEEDBACK-TRIAGE-CONTRACT.md),
+# which treats the message only as a wake-up and reads the note from the table.
 #
 # The topic always exists (it costs nothing idle) so both functions always have
 # somewhere to publish; whether anyone hears about it is the subscription, which
@@ -12,7 +14,7 @@
 resource "aws_sns_topic" "feedback" {
   name = "${var.project}-feedback"
 
-  # No `kms_master_key_id`, on purpose. The only subscriber is email, so every
+  # No `kms_master_key_id`, on purpose. One subscriber is email, so every
   # message leaves SNS as plaintext SMTP within a second of arriving; at-rest
   # encryption of a pass-through topic would add nothing to that, and it would
   # mean granting kms:GenerateDataKey*/kms:Decrypt to the two function roles
