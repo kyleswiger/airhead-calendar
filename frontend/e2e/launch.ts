@@ -22,7 +22,7 @@ const REJECTED: CognitoAnswer = {
 };
 
 /** Opens the sign-in step with family sign-in switched on and Cognito scripted. Returns the calls it got. */
-async function openSignIn(page: Page, answers: CognitoAnswer[] = []): Promise<string[]> {
+export async function openSignIn(page: Page, answers: CognitoAnswer[] = []): Promise<string[]> {
   await new ApiMode().install(page, "demo", BASE);
   // Routes registered later win, so these two sit in front of ApiMode and the network guard.
   await page.route("**/api/auth/config", (route) =>
