@@ -242,9 +242,11 @@ lists, never a shell) so the tests are hermetic.
   the body of every open issue labelled `groomed`. Only a collaborator or this pipeline can set
   that label. Text from strangers reaches the model only through an issue a collaborator
   chose to label `needs-grooming` (its author can still edit it afterwards) or `groomed`.
-- Working tree: `docs/roadmap-triage` if the branch exists on the remote, with `origin/main`
-  merged in (a conflict fails the step with a message to merge or close the roadmap PR);
-  otherwise a new `docs/roadmap-triage` from `origin/main`.
+- Working tree: `docs/roadmap-triage` when an open pull request exists for it, with
+  `origin/main` merged in (a conflict fails the step with a message to merge or close the
+  roadmap PR); otherwise a new `docs/roadmap-triage` from `origin/main`. Which of the two is
+  recorded in `.groom/in/state.json`. A branch left behind by a closed PR is stale: `apply`
+  deletes it before pushing the fresh one, so rows a person rejected do not come back.
 
 **What the model writes** (`.github/prompts/feedback-groom.md` is its whole brief)
 
@@ -268,9 +270,12 @@ nothing changed on GitHub) unless all of this holds:
   is UTF-8 and at most 20,000 characters; `duplicate_of` is in `known-issues.json`.
 - No text contains something shaped like a credential (`ghp_`, `gho_`, `ghs_`, `ghu_`,
   `github_pat_`, `AKIA`, `ASIA`, `sk-ant-`, a PEM header).
-- The working tree differs from the prepared branch in `docs/ROADMAP.md` only, and every
-  non-blank line that was in it is still there, in the same order (the `Last groomed:` line may
-  change). `unsure` must leave the tree unchanged.
+- The working tree differs from the prepared branch in `docs/ROADMAP.md` only. Every line that
+  was in it, blank ones included, is still there in the same order. Each added line is a table
+  row below a table's header, or a list item or its indented continuation; none contains `<`,
+  `>`, a code fence, `&#` or a heading; at most 12 lines are added per run. `unsure` must
+  leave the tree unchanged.
+- Every malformed input is a refusal with one line naming the rule, never a traceback.
 
 Then, itself: strips `@` from all text; puts the original marker line and Source line back at
 the top of the issue body (and of the second issue's); `gh issue edit` title, body and labels
@@ -278,7 +283,8 @@ the top of the issue body (and of the second issue's); `gh issue edit` title, bo
 with `feedback` (if the first has it) and `groomed`; posts the comments; closes a duplicate as
 not planned; commits `docs/ROADMAP.md`, pushes `docs/roadmap-triage` (a plain push, never
 forced) and opens the pull request `docs: roadmap update from feedback` if none is open, else
-comments on it. Order: push first, labels last, so a failure part-way leaves `needs-grooming`
+comments on it. An open pull request is ensured on every run whenever the branch differs from
+`main`, so a failed `gh pr create` is repaired by the retry. Order: push first, labels last, so a failure part-way leaves `needs-grooming`
 on and the issue can be groomed again (a retry may repeat a comment or the second issue).
 Where the model needs the second issue's number before it exists it writes `SECOND_ISSUE`,
 and `apply` fills the number in. If the issue already has `groomed`, `apply` exits 0 and
