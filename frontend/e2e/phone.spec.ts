@@ -8,6 +8,7 @@ import type { Page } from "@playwright/test";
 import {
   type AgentStub,
   AGENDA,
+  ApiMode,
   EVENTS,
   FIXED_NOW,
   FIXTURE_DELTA,
@@ -503,6 +504,22 @@ test.describe("push-to-talk", () => {
     await expect(mic(page)).toHaveAttribute("aria-pressed", "false");
     expect(agent.requests).toEqual([]);
   });
+
+  // The owner approved the family household on 2026-12-25 (`voicePolicy.ts`).
+  for (const realm of ["family", "demo"] as const) {
+    test(`the mic is offered in the ${realm} realm`, async ({ page, agent }) => {
+      await installFakeSpeech(page);
+      await new ApiMode().install(page, realm, "http://localhost:4173");
+      await page.goto("/");
+      if (realm === "demo") await page.getByRole("button", { name: "View the demo" }).tap();
+      else await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+      await expect(mic(page)).toBeEnabled();
+
+      await mic(page).tap();
+      await expect(page.locator(".ph-mic-status--live")).toContainText("browser's speech service");
+      expect(agent.requests).toEqual([]);
+    });
+  }
 
   test("no recogniser, no mic button", async ({ page }) => {
     await installFakeSpeech(page, { absent: true });
