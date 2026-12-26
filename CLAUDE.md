@@ -102,7 +102,8 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
   `?surface=kiosk` pins a device.
 - `frontend/public/` files are unhashed but deployed `immutable` for a year: bump `?v=N` in `index.html`
   and `manifest.json` when one changes.
-- Voice realms: `frontend/src/phone/voicePolicy.ts` (demo only until the owner adds `family`).
+- Voice realms: `frontend/src/phone/voicePolicy.ts` (demo and family; the owner approved
+  `family` on 2026-12-25). The audio goes to the browser vendor's speech service, never to Airhead.
 - Feedback (form + agent `send_feedback` tool) is family-realm only: the demo is public and the
   feature sends email. It stores first and emails best-effort, so a missing topic or a failed
   publish is silent by design; check `notified` with `python -m airhead.admin list-feedback`.

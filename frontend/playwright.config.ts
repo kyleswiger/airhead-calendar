@@ -57,6 +57,18 @@ export default defineConfig({
         deviceScaleFactor: 1,
       },
     },
+    {
+      name: "responsive",
+      // Both shells at every supported size; the spec sets each viewport itself.
+      testMatch: /responsive\.spec\.ts$/,
+      use: {
+        ...sized({ width: 1133, height: 744 }),
+        // Not `isMobile`: that would let a page wider than the screen grow `innerWidth` and hide the overflow.
+        isMobile: false,
+        hasTouch: true,
+        deviceScaleFactor: 1,
+      },
+    },
   ],
   webServer: {
     command: `npm run build && npx vite preview --port ${PORT} --strictPort`,

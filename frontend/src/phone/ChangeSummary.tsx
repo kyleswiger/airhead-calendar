@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { MemberTag } from "../components/MemberTag";
 import type { AnsweredGate } from "../hooks/useAgentChat";
 import type { MemberIndex } from "../lib/agenda";
@@ -22,7 +24,13 @@ interface ChangeSummaryProps {
   /** The gate this turn answered, if any: the only source for what a delete removed. */
   answered?: AnsweredGate;
   members: MemberIndex;
+  /** "Change this": start a message about the event with this title. It must never send. */
+  onChange: (title: string) => void;
+  changeDisabled: boolean;
 }
+
+/** Actions that leave a single event behind which can be changed by asking. */
+const CHANGEABLE_TOOLS: ReadonlySet<string> = new Set(["create_event", "update_event"]);
 
 /** "Today" / "Tomorrow" / "Thursday, Aug 6". Pure string work on the floating date. */
 function dayLabel(isoDate: string, today: string): string {
@@ -76,11 +84,14 @@ function Card({
   row,
   members,
   removed,
+  action,
 }: {
   verb: string;
   row: EventRow;
   members: MemberIndex;
   removed: boolean;
+  /** What can be done next, under the details. */
+  action?: ReactNode;
 }) {
   const today = todayIsoDate();
   return (
@@ -113,6 +124,7 @@ function Card({
       {row.location !== undefined && row.location.length > 0 ? (
         <p className="ph-change__where">{row.location}</p>
       ) : null}
+      {action}
     </article>
   );
 }
@@ -125,7 +137,14 @@ function Card({
  * A delete cannot be looked up afterwards, so it shows the snapshot taken when
  * the gate opened, or failing that quotes the gate's own words.
  */
-export function ChangeSummary({ action, recordKey, answered, members }: ChangeSummaryProps) {
+export function ChangeSummary({
+  action,
+  recordKey,
+  answered,
+  members,
+  onChange,
+  changeDisabled,
+}: ChangeSummaryProps) {
   const verb = changeVerb(action.tool);
   const removed = isDestructive(action.tool);
 
@@ -148,7 +167,21 @@ export function ChangeSummary({ action, recordKey, answered, members }: ChangeSu
   const recorded = useRecordedEvent(key, action.eventId, !removed);
 
   if (recorded.state === "done" && recorded.row !== null) {
-    return <Card verb={verb} row={recorded.row} members={members} removed={removed} />;
+    const { title } = recorded.row;
+    const next = CHANGEABLE_TOOLS.has(action.tool) ? (
+      <button
+        type="button"
+        className="ph-change__edit"
+        aria-label={`Change this: ${title}`}
+        disabled={changeDisabled}
+        // An open keyboard stays up: the composer keeps the focus it is about to get.
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => onChange(title)}
+      >
+        Change this
+      </button>
+    ) : null;
+    return <Card verb={verb} row={recorded.row} members={members} removed={removed} action={next} />;
   }
   if (removed && gateMatches && recorded.state !== "loading") {
     return (
