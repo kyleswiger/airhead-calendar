@@ -215,7 +215,35 @@
   color: var(--fg);
 }
 
+.phone .ph-change__edit {
+  align-self: flex-start;
+  min-height: 4.4rem;
+  margin-top: 0.4rem;
+  padding: 0 1.6rem;
+  border: 1px solid var(--line);
+  border-radius: 2.2rem;
+  background: var(--surface-hi);
+  font-size: var(--ph-fs-sm);
+  font-weight: 600;
+}
+
+.phone .ph-change__edit:active {
+  background: var(--line);
+}
+
+.phone .ph-change__edit:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 /* -------------------------------------------------------------- chips -- */
+
+.phone .ph-chat__help {
+  flex: none;
+  padding: 0 var(--ph-pad) 0.8rem;
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
 
 .phone .ph-chips {
   flex: none;
@@ -433,6 +461,10 @@
 
   .phone .ph-chat .gate__actions--danger {
     gap: 1.2rem;
+  }
+
+  .phone .ph-chat__help {
+    padding-bottom: 0.4rem;
   }
 
   .phone .ph-chips {

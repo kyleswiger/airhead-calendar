@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type Ref } from "react";
 
 import { fetchAuthConfig, type AuthConfig } from "../api";
 import { AuthError, completeNewPassword, signIn, type CognitoConfig } from "../auth";
@@ -35,6 +35,98 @@ function describe(err: unknown): string {
   return "Couldn’t reach the sign-in service. Check the connection and try again.";
 }
 
+function EyeIcon({ crossed }: { crossed: boolean }) {
+  return (
+    <svg className="launch__reveal-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+        <circle cx="12" cy="12" r="3" />
+        {crossed ? <path d="M4 20 20 4" /> : null}
+      </g>
+    </svg>
+  );
+}
+
+interface PasswordFieldProps {
+  label: string;
+  autoComplete: "current-password" | "new-password";
+  value: string;
+  onChange: (value: string) => void;
+  /** The characters are readable. `Launch` owns this, so it can hide them on submit. */
+  revealed: boolean;
+  onReveal: (revealed: boolean) => void;
+  minLength?: number;
+  inputRef?: Ref<HTMLInputElement>;
+}
+
+function PasswordField({
+  label,
+  autoComplete,
+  value,
+  onChange,
+  revealed,
+  onReveal,
+  minLength,
+  inputRef,
+}: PasswordFieldProps) {
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const caret = useRef<[number, number] | null>(null);
+
+  // Changing an input's type sends its caret to the start; put it back where it was.
+  const field = () => root.current?.querySelector("input") ?? null;
+  const toggle = () => {
+    const input = field();
+    if (input !== null && input === document.activeElement) {
+      caret.current = [input.selectionStart ?? value.length, input.selectionEnd ?? value.length];
+    }
+    onReveal(!revealed);
+  };
+  useLayoutEffect(() => {
+    const input = field();
+    if (input === null || caret.current === null) return;
+    // Chromium resets the caret at the next layout after a type change, so have that layout now.
+    void input.offsetWidth;
+    input.setSelectionRange(...caret.current);
+    caret.current = null;
+  }, [revealed]);
+
+  return (
+    <div className="launch__label">
+      {/* Not wrapped around the field: the button's name would become part of the field's. */}
+      <label htmlFor={id}>{label}</label>
+      <div className="launch__secret" ref={root}>
+        <input
+          id={id}
+          ref={inputRef}
+          className="launch__input"
+          type={revealed ? "text" : "password"}
+          autoComplete={autoComplete}
+          // Only matter while revealed: a plain text field would be capitalised and spell-checked.
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          minLength={minLength}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          required
+        />
+        <button
+          type="button"
+          className="launch__reveal"
+          aria-pressed={revealed}
+          aria-label={revealed ? "Hide password" : "Show password"}
+          // Focus stays in the field, so the on-screen keyboard stays up.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={toggle}
+        >
+          <EyeIcon crossed={revealed} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * First screen on a fresh device: the private family calendar (Cognito
  * sign-in) or the public demo. Once signed in, the kitchen screen skips this
@@ -47,6 +139,7 @@ export function Launch({ notice, onFamily, onDemo }: LaunchProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [revealed, setRevealed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const firstField = useRef<HTMLInputElement>(null);
@@ -70,10 +163,17 @@ export function Launch({ notice, onFamily, onDemo }: LaunchProps) {
       ? { region: config.region, clientId: config.clientId }
       : null;
 
+  /** Every step starts with its password hidden. */
+  const goTo = (next: Step) => {
+    setRevealed(false);
+    setStep(next);
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (cognito === null || busy) return;
     setBusy(true);
+    setRevealed(false);
     setError(null);
     try {
       if (step.kind === "newPassword") {
@@ -84,7 +184,7 @@ export function Launch({ notice, onFamily, onDemo }: LaunchProps) {
       const result = await signIn(cognito, username.trim(), password);
       if (result.kind === "newPasswordRequired") {
         setPassword("");
-        setStep({ kind: "newPassword", username: result.username, session: result.session });
+        goTo({ kind: "newPassword", username: result.username, session: result.session });
       } else {
         onFamily();
       }
@@ -112,7 +212,7 @@ export function Launch({ notice, onFamily, onDemo }: LaunchProps) {
               type="button"
               className="launch__btn launch__btn--primary"
               disabled={cognito === null}
-              onClick={() => setStep({ kind: "signIn" })}
+              onClick={() => goTo({ kind: "signIn" })}
             >
               Sign in to our calendar
             </button>
@@ -141,32 +241,26 @@ export function Launch({ notice, onFamily, onDemo }: LaunchProps) {
                     required
                   />
                 </label>
-                <label className="launch__label">
-                  Password
-                  <input
-                    className="launch__input"
-                    type="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
-                </label>
+                <PasswordField
+                  label="Password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={setPassword}
+                  revealed={revealed}
+                  onReveal={setRevealed}
+                />
               </>
             ) : (
-              <label className="launch__label">
-                Choose a new password (12+ characters, with a number)
-                <input
-                  ref={firstField}
-                  className="launch__input"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={12}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  required
-                />
-              </label>
+              <PasswordField
+                label="Choose a new password (12+ characters, with a number)"
+                autoComplete="new-password"
+                minLength={12}
+                value={newPassword}
+                onChange={setNewPassword}
+                revealed={revealed}
+                onReveal={setRevealed}
+                inputRef={firstField}
+              />
             )}
             {error !== null ? (
               <p className="launch__error" role="alert">
@@ -183,7 +277,7 @@ export function Launch({ notice, onFamily, onDemo }: LaunchProps) {
                 disabled={busy}
                 onClick={() => {
                   setError(null);
-                  setStep({ kind: "choose" });
+                  goTo({ kind: "choose" });
                 }}
               >
                 Back
