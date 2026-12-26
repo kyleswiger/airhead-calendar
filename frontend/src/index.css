@@ -36,6 +36,8 @@ html,
 body,
 #root {
   height: 100%;
+  /* The part a tablet's browser bars leave visible, whatever they are doing. */
+  height: 100dvh;
 }
 
 body {
@@ -79,11 +81,17 @@ button {
 /* ---------------------------------------------------------------- shell -- */
 
 .shell {
+  --pad: clamp(1rem, 2.5vw, 2.5rem);
   height: 100%;
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  /* Both tracks may be smaller than their content: the agenda scrolls inside its
+     row, and one wide child never stretches the whole screen past the edge. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: 1rem;
-  padding: clamp(1rem, 2.5vw, 2.5rem);
+  /* As a Home Screen app the page runs under the status bar and home indicator. */
+  padding: max(var(--pad), env(safe-area-inset-top, 0px)) max(var(--pad), env(safe-area-inset-right, 0px))
+    max(var(--pad), env(safe-area-inset-bottom, 0px)) max(var(--pad), env(safe-area-inset-left, 0px));
 }
 
 /* --------------------------------------------------------------- header -- */
@@ -146,12 +154,16 @@ button {
   flex: 0 0 auto;
 }
 
-/* Phone widths (v1.5 PWA): with the side unshrinkable, let it drop below the date
-   instead of running off the screen. The kiosk is landscape and never gets here. */
-@media (max-width: 720px) {
+/* A tablet held upright, or a split window: with the side unshrinkable, let it drop
+   below the date instead of running off the screen. */
+@media (max-width: 899px) {
   .header,
   .header__side {
     flex-wrap: wrap;
+  }
+
+  .header__side {
+    flex-shrink: 1;
   }
 }
 
@@ -160,6 +172,7 @@ button {
 .session {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.75rem;
 }
 
@@ -191,7 +204,9 @@ button {
   /* Not auto: a text field's built-in width would push the card past a phone's edge. */
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
-  padding: clamp(1rem, 4vw, 4rem);
+  --pad: clamp(1rem, 4vw, 4rem);
+  padding: max(var(--pad), env(safe-area-inset-top, 0px)) max(var(--pad), env(safe-area-inset-right, 0px))
+    max(var(--pad), env(safe-area-inset-bottom, 0px)) max(var(--pad), env(safe-area-inset-left, 0px));
 }
 
 .launch__card {
@@ -376,6 +391,10 @@ button {
 .content__error .nav__btn {
   border: 1px solid var(--line);
   color: var(--fg);
+  /* Also shown outside the nav bar, where the bar's fluid sizes do not apply. */
+  min-width: 12rem;
+  padding: 0 2rem;
+  font-size: var(--fs-body);
 }
 
 /* ------------------------------------------------------------- day view -- */
@@ -402,7 +421,7 @@ button {
   /* The time column holds "10:00 AM" but also "↳ 6:15 AM" and "→ Aug 10", both
      of which run wider at the 28px floor. Sized for the widest, or the FAMILY
      chip in the next column lands on top of the text. */
-  grid-template-columns: 13rem 10.5rem 1fr;
+  grid-template-columns: 13rem 10.5rem minmax(0, 1fr);
   align-items: center;
   gap: 0 1.5rem;
   min-height: 5.5rem;
@@ -412,7 +431,7 @@ button {
 }
 
 .row--busy {
-  grid-template-columns: 13rem 1fr;
+  grid-template-columns: 13rem minmax(0, 1fr);
 }
 
 /* T2 is a real commitment that doesn't obligate anyone else, so it is dimmed
@@ -600,6 +619,17 @@ button {
   overflow: hidden;
 }
 
+/* Takes the room the words leave, up to 18rem: the drawing gives way first, and
+   only once it is down to 6rem does the label wrap onto a second line. */
+.shell .busy__track {
+  flex: 1 0 6rem;
+  max-width: 18rem;
+}
+
+.shell .busy__label {
+  text-wrap: balance;
+}
+
 .busy__fill {
   position: absolute;
   top: 0;
@@ -608,16 +638,17 @@ button {
 }
 
 .busy__label {
-  font-size: var(--fs-body);
+  font-size: clamp(var(--fs-min), 2.5vw, var(--fs-body));
   color: var(--muted);
-  white-space: nowrap;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
 }
 
 /* The count is the promise that nothing is invisible (PRD R6). It is the
    brightest thing in the band on purpose. */
 .busy__count {
-  font-size: var(--fs-body);
+  flex: none;
+  font-size: clamp(var(--fs-min), 2.5vw, var(--fs-body));
   font-weight: 600;
   color: var(--fg);
   white-space: nowrap;
@@ -659,12 +690,15 @@ button {
 }
 
 .busy__item-time {
+  flex: none;
   min-width: 8rem;
   font-variant-numeric: tabular-nums;
 }
 
 .busy__item-title {
   color: var(--fg);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* ------------------------------------------------------------ week view -- */
@@ -694,6 +728,7 @@ button {
 
 .week__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 0.6rem;
   font-weight: 400;
@@ -707,7 +742,7 @@ button {
 }
 
 .week__daynum {
-  font-size: 2.25rem;
+  font-size: clamp(1.75rem, 2.8125vw, 2.25rem);
   font-weight: 500;
 }
 
@@ -786,6 +821,8 @@ button {
 
 .nav {
   display: flex;
+  /* The sizes below keep it on one row; wrapping is the fallback, never clipping. */
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
@@ -807,14 +844,17 @@ button {
   transition: background 120ms ease, color 120ms ease;
 }
 
+/* Fluid from 1280px down: full size there, giving up air before text, and the
+   text stops at the 28px floor. */
 .nav__btn {
-  min-width: 12rem;
-  padding: 0 2rem;
+  min-width: clamp(0px, 30vw - 12rem, 12rem);
+  padding: 0 clamp(0.5rem, 8vw - 4.4rem, 2rem);
+  font-size: clamp(var(--fs-min), 2.5vw, var(--fs-body));
   font-weight: 500;
 }
 
 .nav__arrow {
-  min-width: 6rem;
+  min-width: clamp(3.75rem, 7.5vw, 6rem);
   font-size: 2.25rem;
 }
 
@@ -862,16 +902,18 @@ button {
   top: 0;
   right: 0;
   bottom: 0;
-  width: min(56rem, 46vw);
-  display: grid;
-  /* head / log / (gate) / composer - the gate and composer size to content. */
-  grid-template-rows: auto minmax(0, 1fr);
+  /* 46vw of a tablet is too narrow for the composer or a routine and its button. */
+  width: min(100%, 56rem, max(46vw, 36.5rem));
+  /* head / log / (gate) / composer - the log takes what the others leave. */
+  display: flex;
+  flex-direction: column;
   background: var(--surface);
   border-left: 1px solid var(--line);
   box-shadow: -2rem 0 5rem rgba(0, 0, 0, 0.5);
 }
 
 .chat__head {
+  flex: none;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -925,6 +967,7 @@ button {
 }
 
 .chat__log {
+  flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
   display: flex;
@@ -1022,6 +1065,7 @@ button {
 }
 
 .chat__composer {
+  flex: none;
   display: flex;
   align-items: stretch;
   gap: 1rem;
@@ -1218,6 +1262,7 @@ button.row--due:focus-visible {
 }
 
 .routines__body {
+  flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
   display: flex;
@@ -1593,6 +1638,7 @@ button.row--due:focus-visible {
 
 .rtn-add__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 1rem;
 }
@@ -1612,4 +1658,293 @@ button.row--due:focus-visible {
   background: var(--surface);
   color: var(--muted);
   cursor: default;
+}
+
+/* -------------------------------------------------------- smaller screens -- */
+
+/*
+ * The kitchen display is a landscape screen from about 1024px up. Under 900px
+ * somebody has pinned this shell (`?surface=kiosk`) on an upright tablet, a
+ * split window or a phone. `e2e/responsive.spec.ts` checks every size.
+ *
+ * Every selector starts with `.shell`: the phone shell reuses these components
+ * and has its own rules.
+ */
+
+.shell .chat {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) 0;
+}
+
+/* However long the question, its buttons and the composer stay on the screen:
+   the summary scrolls first, and the whole block only if that is not enough. */
+.shell .gate {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.shell .gate > * {
+  flex: none;
+}
+
+.shell .gate__summary {
+  flex: 0 1 auto;
+  min-height: 1.25em;
+  overflow-y: auto;
+}
+
+/* The panel is under 41rem here, and "Unscheduled" ran on underneath "Done today". */
+@media (max-width: 1439px) {
+  .shell .rtn__done {
+    min-width: 0;
+    padding: 0 1rem;
+    font-size: var(--fs-min);
+  }
+
+  .shell .rtn .chip {
+    padding: 0.1rem 0.5rem;
+    letter-spacing: 0.02em;
+  }
+}
+
+/* A week column is under 150px: spend the width on words rather than air. */
+@media (max-width: 1199px) {
+  .shell .busy {
+    gap: 0.75rem;
+  }
+
+  .shell .week {
+    gap: 0.4rem;
+  }
+
+  .shell .week__col {
+    padding: 0.5rem 0.4rem;
+  }
+
+  .shell .week__head {
+    gap: 0 0.35rem;
+  }
+}
+
+/* A tablet on its side with the browser's bars showing is ~660px tall. */
+@media (max-height: 799px) {
+  .shell .chat__head {
+    padding-top: 1rem;
+    padding-bottom: 0.75rem;
+  }
+
+  .shell .chat__log {
+    padding-top: 1rem;
+    padding-bottom: 1rem;
+  }
+
+  .shell .chat__composer {
+    padding-top: 1rem;
+    padding-bottom: 1rem;
+  }
+
+  .shell .gate {
+    gap: 0.75rem;
+    padding-top: 1rem;
+    padding-bottom: 1rem;
+  }
+
+  /* Keeps "Confirm - this deletes" on one line. */
+  .shell .gate__eyebrow {
+    letter-spacing: 0.06em;
+  }
+
+  .shell .gate__btn {
+    min-height: 4.5rem;
+  }
+
+  .shell .gate__actions--danger {
+    row-gap: 0.75rem;
+  }
+
+  /* Switched off until the question is answered, so it lends the question a line. */
+  .shell .gate + .chat__composer {
+    gap: 0.5rem;
+  }
+
+  .shell .gate + .chat__composer .chat__input {
+    height: 4.5rem;
+    padding-inline: 0.6rem;
+    font-size: var(--fs-min);
+  }
+
+  .shell .gate + .chat__composer .chat__send {
+    min-width: 6.5rem;
+  }
+}
+
+@media (max-width: 899px) {
+  /* Who over when on the left, what on the right. */
+  .shell .row {
+    grid-template-columns: 11rem minmax(0, 1fr);
+    grid-template-areas:
+      "member body"
+      "time body";
+  }
+
+  .shell .row__member {
+    grid-area: member;
+  }
+
+  .shell .row__time {
+    grid-area: time;
+  }
+
+  .shell .row__body {
+    grid-area: body;
+  }
+
+  .shell .row__headline {
+    flex-wrap: wrap;
+  }
+
+  .shell .row--busy {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "member"
+      "band"
+      "panel";
+  }
+
+  .shell .busy {
+    grid-area: band;
+  }
+
+  .shell .busy__panel {
+    grid-area: panel;
+  }
+
+  /* As many whole days across as fit, the rest below. */
+  .shell .week {
+    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  }
+}
+
+/* The view buttons get a row of their own above the arrows. */
+@media (max-width: 799px) {
+  .shell .nav__group:nth-child(2) {
+    order: -1;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .shell .nav__btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 599px) {
+  .shell .row {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "member time"
+      "body body";
+  }
+
+  .shell .row--busy {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "member"
+      "band"
+      "panel";
+  }
+
+  .shell .busy {
+    flex-wrap: wrap;
+    row-gap: 0.5rem;
+  }
+
+  .shell .busy__track {
+    flex: 1 1 100%;
+    max-width: none;
+    height: 1rem;
+  }
+}
+
+/* A split window, or a phone either way up. It is in a hand, not on a wall, so the
+   28px floor and the oversized targets no longer earn their space. */
+@media (max-width: 599px), (max-width: 899px) and (max-height: 479px) {
+  .shell {
+    --fs-min: 1.125rem;
+    --fs-body: 1.25rem;
+    --fs-title: 1.375rem;
+    --pad: 0.75rem;
+    gap: 0.5rem;
+  }
+
+  .shell .header,
+  .shell .header__side {
+    gap: 0.25rem 1rem;
+    padding-bottom: 0.25rem;
+  }
+
+  .shell .header__weekday,
+  .shell .header__monthday {
+    font-size: 1.5rem;
+  }
+
+  .shell .header__clock {
+    font-size: 2rem;
+  }
+
+  .shell .nav {
+    gap: 0.5rem;
+    padding-top: 0.5rem;
+  }
+
+  .shell .session__btn,
+  .shell .nav__btn,
+  .shell .nav__arrow,
+  .shell .chat__close,
+  .shell .chat__send,
+  .shell .gate__btn {
+    min-height: 3rem;
+  }
+
+  .shell .chat__close {
+    min-width: 3rem;
+  }
+
+  .shell .chat__send {
+    min-width: 5.5rem;
+  }
+
+  .shell .chat__head,
+  .shell .chat__composer,
+  .shell .gate {
+    padding: 0.5rem 1rem;
+  }
+
+  .shell .chat__log,
+  .shell .routines__body {
+    padding: 0.75rem 1rem;
+  }
+
+  /* 16px or more, or iOS zooms the page into the field. */
+  .shell .chat__input,
+  .shell .rtn-add__input {
+    font-size: max(16px, var(--fs-body));
+  }
+
+  .shell .rtn {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shell .rtn__done {
+    min-height: 3rem;
+  }
+}
+
+/* A phone on its side has no room for two rows of buttons: side by side, the
+   safe answer still the wide one. */
+@media (max-width: 899px) and (max-height: 479px) {
+  .shell .gate__actions--danger .gate__btn--safe {
+    grid-column: 1;
+    grid-row: 1;
+  }
 }

@@ -1,6 +1,5 @@
 /**
- * The kitchen display at 1280x800: it must look and behave exactly as before
- * the phone surface existed. Real mouse clicks: Playwright refuses to click
+ * The kitchen display at 1280x800. Real mouse clicks: Playwright refuses to click
  * a target that something else covers, so every click also proves hit-testing.
  */
 
@@ -30,33 +29,14 @@ test("renders the kiosk shell with the kiosk type scale", async ({ page }) => {
 
 /* ----------------------------------------------------------- overflow -- */
 
-/*
- * Two KNOWN BUGS, both pre-existing on main (reproduced against a build of
- * origin/main at 1280x800, not introduced by the phone work). Each is marked
- * `test.fixme` (skipped, and listed as such in every run) rather than
- * `test.fail`: the sizes are font-dependent, so on a machine whose fonts hide
- * the overflow an expected-failure would turn the build red for no reason.
- * Remove the `test.fixme` line when the kiosk CSS is fixed.
- *
- * 1. Day view: the T3 busy band is wider than its row. `.row--busy` is
- *    `grid-template-columns: 13rem 1fr`; the `1fr` track cannot shrink below
- *    the band's min-content (18rem track + nowrap "busy 9:00 AM – 3:00 PM" +
- *    nowrap "5 meetings"), so `button.busy` runs ~34px past `.content`, which
- *    then scrolls sideways and clips the band's right end.
- * 2. Chat panel: `.chat` is `width: min(56rem, 46vw)` = 589px, but its grid
- *    column sizes to the composer's min-content (~606px: textarea intrinsic
- *    width + Send), so the head, log and composer run ~18px past the right
- *    edge of the screen.
- */
+// Every other size, and everything but the sideways check: `responsive.spec.ts`.
 test("no horizontal overflow: day view", async ({ page }) => {
-  test.fixme(true, "pre-existing kiosk bug 1: busy band overflows its row (see comment)");
   await open(page);
   expect(await horizontalOverflow(page), "day view").toEqual([]);
 });
 
-// Opened over the week view, so the day view's known overflow cannot leak in.
+// Opened over the week view, so a day view overflow cannot leak in.
 test("no horizontal overflow: chat open", async ({ page }) => {
-  test.fixme(true, "pre-existing kiosk bug 2: chat panel content wider than the panel (see comment)");
   await open(page);
   await navButton(page, "Week").click();
   await navButton(page, "Ask the calendar").click();
@@ -64,8 +44,7 @@ test("no horizontal overflow: chat open", async ({ page }) => {
   expect(await horizontalOverflow(page), "chat open").toEqual([]);
 });
 
-// What the two skipped tests would also have covered, minus the known bugs:
-// the page itself never scrolls sideways in the day view or with the chat open.
+// The page itself never scrolls sideways in the day view or with the chat open.
 test("the document never scrolls sideways: day view, chat open", async ({ page }) => {
   await open(page);
   const pageOverflow = () =>
