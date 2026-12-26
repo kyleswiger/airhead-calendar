@@ -41,6 +41,7 @@ MANUAL = "manual"
 
 # Only reported, never stored: the note stays untriaged and a later sweep takes it.
 RETRY = "retry"
+ERROR = "error"  # the model could not be asked: nothing the note did, so not an attempt
 STORE_ERROR = "store_error"
 
 MAX_ATTEMPTS = 2
@@ -144,6 +145,15 @@ def run_sweep(
         if time_left() < MIN_NOTE_SECONDS:
             break
         result, said, text = _judge(note, names, paraphrase, time_left)
+        if result.status == ERROR:
+            log.error(
+                "triage_model_failed",
+                extra={"feedback_id": note.feedback_id, "error_type": result.reason},
+            )
+            results.append(result)
+            if len(results) == 1:
+                break  # An outage or a missing permission: the rest would fail the same way.
+            continue
         if not dry_run:
             result = _store(
                 note, result, said, text, notes=notes, outbox=outbox, clock=clock, tz=tz
@@ -171,12 +181,12 @@ def _judge(
     try:
         said = paraphrase(note.text, time_left=time_left() - SAVE_MARGIN_SECONDS)
         text = scrub(said.title, said.summary, note=note.text, names=names)
-    except Exception as exc:  # Whatever went wrong, the note is not published.
-        reason = (
-            exc.reason if isinstance(exc, ParaphraseError | ScrubRejected) else type(exc).__name__
-        )
+    except (ParaphraseError, ScrubRejected) as exc:
         given_up = note.triage_attempts + 1 >= MAX_ATTEMPTS
-        return NoteResult(note.feedback_id, HELD if given_up else RETRY, reason), None, None
+        status = HELD if given_up else RETRY
+        return NoteResult(note.feedback_id, status, exc.reason), None, None
+    except Exception as exc:
+        return NoteResult(note.feedback_id, ERROR, type(exc).__name__), None, None
     if not said.about_app:
         status = PRIVATE
     elif said.kind in ("praise", "other"):

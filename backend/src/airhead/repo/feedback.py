@@ -102,6 +102,13 @@ class FeedbackRepo(Protocol):
         """
         ...
 
+    def clear_triage(self, note: Feedback) -> None:
+        """Make a stored note untriaged again, with no attempts counted against it.
+
+        Raises `RepoError` when the note is gone.
+        """
+        ...
+
 
 # --- DynamoDB -----------------------------------------------------------------
 
@@ -244,6 +251,14 @@ class DynamoFeedbackRepo:
                 # As in `mark_notified`: a note that TTL removed must stay removed.
                 ConditionExpression="attribute_exists(PK)",
                 ExpressionAttributeValues=values,
+            )
+
+    def clear_triage(self, note: Feedback) -> None:
+        with _translate_dynamo():
+            self.table.update_item(
+                Key={"PK": _pk(note.household_id), "SK": _sk(note)},
+                UpdateExpression="REMOVE triageStatus, triagedAt, triageAttempts",
+                ConditionExpression="attribute_exists(PK)",
             )
 
 
@@ -439,6 +454,17 @@ class SqliteFeedbackRepo:
                     note.household_id,
                     note.feedback_id,
                 ),
+            ).rowcount
+            self.conn.commit()
+        if not changed:
+            raise RepoError(f"{note.feedback_id} is no longer stored")
+
+    def clear_triage(self, note: Feedback) -> None:
+        with _translate_sqlite():
+            changed = self.conn.execute(
+                "UPDATE feedback SET triage_status = NULL, triaged_at = NULL, "
+                "triage_attempts = 0 WHERE household_id = ? AND feedback_id = ?",
+                (note.household_id, note.feedback_id),
             ).rowcount
             self.conn.commit()
         if not changed:

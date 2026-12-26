@@ -146,7 +146,6 @@ def test_what_becomes_of_each_kind(world: World, change: dict[str, Any], status:
     "bad",
     [
         ParaphraseError("not_json"),
-        ConnectionError("boom"),
         replace(IDEA, summary="Sam would like to see the moon phase."),
         replace(IDEA, title="A picture of the zebra mural behind the purple sofa"),
     ],
@@ -163,9 +162,44 @@ def test_one_retry_and_then_held(world: World, bad: Paraphrase | Exception) -> N
 
 def test_the_retry_can_succeed(world: World) -> None:
     world.notes.put(make_note())
-    world.sweep(ConnectionError())
+    world.sweep(ParaphraseError("not_json"))
     world.sweep()
     assert world.stored() == {"fb_1": ("published", 1)}
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_an_outage_stops_the_sweep_and_costs_no_attempts(world: World, dry_run: bool) -> None:
+    for i in range(3):
+        world.notes.put(make_note(f"fb_{i}", created_at=NOW + timedelta(seconds=i)))
+    before = world.stored()
+    model = Model([ConnectionError(SECRET)])
+    for _ in range(3):  # more often than a note's own failures would be forgiven
+        result = world.sweep(paraphrase=model, dry_run=dry_run)
+        assert result.counts() == {"error": 1, "left": 2}
+        assert result.results[0].reason == "ConnectionError"
+    assert len(model.asked) == 3
+    assert world.stored() == before
+    assert world.sweep().counts() == {"published": 3, "left": 0}
+
+
+def test_an_error_after_an_answer_does_not_stop_the_sweep(world: World) -> None:
+    for i in range(3):
+        attempts = 1 if i == 1 else 0
+        at = NOW + timedelta(seconds=i)
+        world.notes.put(make_note(f"fb_{i}", created_at=at, triage_attempts=attempts))
+    result = world.sweep(IDEA, TimeoutError(), IDEA)
+    assert result.counts() == {"published": 2, "error": 1, "left": 0}
+    assert world.stored()["fb_1"] == (None, 1)
+
+
+def test_a_failed_model_call_is_logged_as_an_error(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    world.notes.put(make_note())
+    world.sweep(ConnectionError(SECRET))
+    (record,) = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert vars(record)["error_type"] == "ConnectionError"
+    assert SECRET not in str(vars(record))
 
 
 def test_a_second_sweep_has_nothing_to_do(world: World) -> None:
@@ -197,7 +231,7 @@ def test_no_roster_means_no_sweep(world: World) -> None:
 def test_dry_run_decides_and_writes_nothing(world: World) -> None:
     world.notes.put(make_note("fb_1"))
     world.notes.put(make_note("fb_2", created_at=NOW + timedelta(seconds=1), triage_attempts=1))
-    result = world.sweep(IDEA, ConnectionError(), dry_run=True)
+    result = world.sweep(IDEA, ParaphraseError("not_json"), dry_run=True)
     assert [(r.feedback_id, r.status) for r in result.results] == [
         ("fb_1", "published"),
         ("fb_2", "held"),

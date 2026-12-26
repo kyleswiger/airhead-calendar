@@ -106,8 +106,8 @@ def test_list_feedback_newest_first(table: Any, capsys: pytest.CaptureFixture[st
     assert admin.main(["list-feedback", "--household", "hh_f", "--limit", "2"]) == 0
     newest, middle = ((now + timedelta(seconds=i)).isoformat() for i in (2, 1))
     assert capsys.readouterr().out == (
-        f"{newest}\tmem_kim\tagent/-\tnot-notified\t-\n    note 2\n    second line\n"
-        f"{middle}\tmem_kim\tform/phone\tnotified\theld\n    note 1\n    second line\n"
+        f"{newest}\tmem_kim\tagent/-\tnot-notified\t-\tfb_2\n    note 2\n    second line\n"
+        f"{middle}\tmem_kim\tform/phone\tnotified\theld\tfb_1\n    note 1\n    second line\n"
     )
 
 
@@ -165,11 +165,35 @@ def test_mark_feedback(note: Feedback, status: str) -> None:
     assert DynamoFeedbackRepo().list_untriaged("hh_f") == []
 
 
-def test_mark_feedback_says_a_published_note_is_still_out(
+def test_mark_feedback_retry_puts_a_held_note_back_in_the_queue(
     note: Feedback, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    DynamoFeedbackRepo().mark_triage(note, status="held", at=note.created_at, attempts=2)
+    args = ["mark-feedback", "--household", "hh_f", "--id", "fb_1", "--status", "retry"]
+    assert admin.main(args) == 0
+    assert DynamoFeedbackRepo().list_untriaged("hh_f") == [note]
+    assert capsys.readouterr().err == ""
+
+
+def test_triage_feedback_fails_when_the_model_cannot_be_reached(
+    note: Feedback, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def down(text: str, *, time_left: float) -> Paraphrase:
+        raise ConnectionError(text)
+
+    monkeypatch.setattr(worker, "build_paraphraser", lambda: down)
+    capsys.readouterr()
+    assert admin.main(["triage-feedback", "--household", "hh_f"]) == 1
+    assert capsys.readouterr().out == "fb_1\terror\tConnectionError\n"
+    assert DynamoFeedbackRepo().list_untriaged("hh_f") == [note]
+
+
+@pytest.mark.parametrize("again", ["held", "retry"])
+def test_mark_feedback_says_a_published_note_is_still_out(
+    note: Feedback, again: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     DynamoFeedbackRepo().mark_triage(note, status="published", at=note.created_at, attempts=0)
-    args = ["mark-feedback", "--household", "hh_f", "--id", "fb_1", "--status", "held"]
+    args = ["mark-feedback", "--household", "hh_f", "--id", "fb_1", "--status", again]
     assert admin.main(args) == 0
     assert "already published" in capsys.readouterr().err
 

@@ -95,7 +95,8 @@ def _list_feedback(args: argparse.Namespace) -> int:
         via = f"{note.source}/{note.surface or '-'}"
         sent = "notified" if note.notified else "not-notified"
         when = note.created_at.isoformat(timespec="seconds")
-        print(f"{when}\t{note.member_id}\t{via}\t{sent}\t{note.triage_status or '-'}")
+        status = note.triage_status or "-"
+        print(f"{when}\t{note.member_id}\t{via}\t{sent}\t{status}\t{note.feedback_id}")
         for line in note.text.splitlines():
             print(f"    {line}")
     return 0
@@ -115,7 +116,7 @@ def _triage_feedback(args: argparse.Namespace) -> int:
     )
     for result in swept.results:
         print("\t".join(filter(None, [result.feedback_id, result.status, result.reason])))
-    return 1 if any(r.status == worker.STORE_ERROR for r in swept.results) else 0
+    return 1 if any(r.status in (worker.ERROR, worker.STORE_ERROR) for r in swept.results) else 0
 
 
 def _mark_feedback(args: argparse.Namespace) -> int:
@@ -125,7 +126,12 @@ def _mark_feedback(args: argparse.Namespace) -> int:
     if note is None:
         print(f"{args.id} not found in {args.household}", file=sys.stderr)
         return 1
-    repo.mark_triage(note, status=args.status, at=datetime.now(UTC), attempts=note.triage_attempts)
+    if args.status == worker.RETRY:
+        repo.clear_triage(note)
+    else:
+        repo.mark_triage(
+            note, status=args.status, at=datetime.now(UTC), attempts=note.triage_attempts
+        )
     print(f"{note.feedback_id}: {note.triage_status or '-'} -> {args.status}")
     if note.triage_status == worker.PUBLISHED:
         # The status is a record, not a recall.
@@ -184,8 +190,9 @@ def main(argv: list[str] | None = None) -> int:
     mk.add_argument("--id", required=True)
     mk.add_argument(
         "--status",
-        choices=[worker.MANUAL, worker.HELD, worker.PRIVATE, worker.NOTED],
+        choices=[worker.MANUAL, worker.HELD, worker.PRIVATE, worker.NOTED, worker.RETRY],
         required=True,
+        help="retry = untriaged again, for the next sweep to pick up",
     )
     mk.set_defaults(fn=_mark_feedback)
 
