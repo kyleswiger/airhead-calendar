@@ -102,6 +102,9 @@ Per sweep: `list_untriaged(AIRHEAD_FAMILY_HOUSEHOLD_ID, limit=25)`, then for eac
    next sweep rewrites the same key, which is harmless.
 4. A model error, unparseable output or a scrub rejection increments `triageAttempts`; one retry
    in a later sweep, then `held`.
+5. Time budget: the handler takes its deadline from the Lambda context (90 s without one) and
+   the sweep stops starting new notes with less than 30 s left; the rest wait for the next
+   trigger. One model call is capped at 20 s.
 
 Log lines carry ids, statuses and counts, never note text, titles or summaries.
 
@@ -183,8 +186,12 @@ labeled` when the label is `needs-grooming` (so a hand-written issue can be groo
   dispatched issue. Runs `anthropics/claude-code-action@v1` with
   `secrets.CLAUDE_CODE_OAUTH_TOKEN`, the prompt in `.github/prompts/feedback-groom.md`, and the
   issue number passed as an environment variable or action input, never interpolated into a
-  script. Permissions: `contents: write`, `issues: write`, `pull-requests: write`,
-  `id-token: write`. No AWS credentials in this job.
+  script. Permissions: `contents: write`, `issues: write`, `pull-requests: write`, and
+  **no `id-token`**: the deploy role trusts any job on `main` that can mint an OIDC token, so a
+  job that runs a model over issue text must not be able to mint one. The action is given
+  `GITHUB_TOKEN` explicitly. The cost: a pull request opened with that token does not start
+  `pull_request` workflows, so the roadmap PR's required checks run only after someone closes
+  and reopens it.
 - Concurrency group `feedback`, no cancel-in-progress.
 
 ### What grooming does (the prompt's contract)
