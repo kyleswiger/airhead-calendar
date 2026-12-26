@@ -145,20 +145,29 @@ jobs:
           persist-credentials: false # only `apply` pushes, with its own
 
       - uses: actions/setup-python@v7
+        id: python
         with:
           python-version: "3.13"
 
+      # Called by its full path from here on. With `allowed_non_write_users` set, the Claude action
+      # puts /usr/bin and /bin in front of PATH for every later step, so a bare `python` in Apply
+      # would be the system one, without the package. (git and gh live in /usr/bin either way.)
       - name: Install
-        run: pip install --quiet ./backend
+        env:
+          PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          "$PYTHON" -m pip install --quiet ./backend
 
-      # `python -I` runs the installed package and never imports from the checkout, where the
+      # `-I` runs the installed package and never imports from the checkout, where the
       # model could have left a file.
       - name: Prepare
         id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE: ${{ steps.issue.outputs.number }}
-        run: python -I -m airhead.triage.groom prepare --repo "$GITHUB_REPOSITORY" --issue "$ISSUE" --dir .groom
+          PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          "$PYTHON" -I -m airhead.triage.groom prepare --repo "$GITHUB_REPOSITORY" --issue "$ISSUE" --dir .groom
 
       - name: Groom
         if: steps.prepare.outputs.skip != 'true'
@@ -195,4 +204,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE: ${{ steps.issue.outputs.number }}
-        run: python -I -m airhead.triage.groom apply --repo "$GITHUB_REPOSITORY" --issue "$ISSUE" --dir .groom
+          PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          "$PYTHON" -I -m airhead.triage.groom apply --repo "$GITHUB_REPOSITORY" --issue "$ISSUE" --dir .groom

@@ -25,10 +25,16 @@ Lambda in `backend/`, React + TypeScript in `frontend/`, Terraform in `infra/`.
   details; say "a family member". If the issue has one, leave it out.
 - Never claim what you did not check. Cite the file you read. Plain, short sentences.
 - Write only in `.groom/out/` and `docs/ROADMAP.md`.
-- In the roadmap, only add lines. Every existing line stays exactly as it is and in the same order,
-  including "Last groomed".
-- `@` characters are removed from everything you write. Do not write HTML comments, or anything that
-  looks like a key or token, even as an example. Each file is at most 20,000 characters.
+- In the roadmap, only add lines, at most 12. Every existing line stays exactly as it is and in the
+  same order, blank lines and "Last groomed" included. A line you add is one of:
+  - a table row, `| ... |` on one line, below the header and separator of an existing table;
+  - a numbered or bulleted list item, at the end of an existing list or between two of its items;
+  - the indented continuation of an item you added.
+
+  No blank lines, headings, code fences, HTML, or the characters `<` and `>`.
+- `@` characters are removed from everything you write. Nowhere write HTML comments, numbered
+  character references (an ampersand and a hash), or anything that looks like a key or token, even
+  as an example. Each file is at most 20,000 characters.
 
 ## Procedure
 
@@ -46,8 +52,8 @@ Lambda in `backend/`, React + TypeScript in `frontend/`, Terraform in `infra/`.
    - **Feedback log**: one row at the top of the table, only if the issue body has a `feedback-id`
      line. Date and channel from its Source line, a summary in your own words, the outcome.
    - For `groom` only, one row at the end of the table in **Now** (size S or M, no owner decision
-     open) or **Next** (otherwise, saying what it waits on). Append new questions for the owner to
-     **Owner decisions**, with the issue number.
+     open) or **Next** (otherwise, saying what it waits on). Put new questions for the owner in
+     **Owner decisions**, straight after its last numbered item, with the issue number.
    - If a row for this issue is already there, do not add another.
 5. Write `.groom/out/result.json` last.
 
