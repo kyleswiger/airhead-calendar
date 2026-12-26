@@ -5,6 +5,9 @@
 `<createdAt>` is `airhead.repo.encode_instant`, so a descending query is newest first
 and the daily cap is a key-range COUNT rather than a read of every note.
 
+The triage fields (docs/FEEDBACK-TRIAGE-CONTRACT.md) sit on the same row and are written
+by a different function than the note is, so they are only ever updated in place.
+
 As in `turns.py`: `ttl` is **epoch seconds** (DynamoDB silently ignores an ISO string),
 both backends filter expired rows on read because DynamoDB's sweep runs late, and
 nothing here imports boto3 at module scope - `airhead.api.deps` imports `FeedbackRepo`
@@ -33,6 +36,7 @@ FEEDBACK_TTL = timedelta(days=365)
 
 DEFAULT_TABLE = "airhead"
 DEFAULT_LIMIT = 20
+UNTRIAGED_LIMIT = 25
 
 _SK_PREFIX = "FEEDBACK#"
 
@@ -59,6 +63,10 @@ class Feedback:
     # Whether the notification went out. Written False first: a note is stored before
     # anything is sent, so a crash in between leaves the honest answer behind.
     notified: bool = False
+    # None = not triaged yet, whatever `triage_attempts` says about failed tries.
+    triage_status: str | None = None
+    triaged_at: datetime | None = None
+    triage_attempts: int = 0
 
     def expires_at(self) -> int:
         return int((self.created_at + FEEDBACK_TTL).timestamp())
@@ -78,6 +86,20 @@ class FeedbackRepo(Protocol):
 
     def list_recent(self, household_id: str, *, limit: int = DEFAULT_LIMIT) -> list[Feedback]:
         """Newest first, expired notes excluded."""
+        ...
+
+    def list_untriaged(self, household_id: str, *, limit: int = UNTRIAGED_LIMIT) -> list[Feedback]:
+        """Notes without a triage status, oldest first, expired notes excluded."""
+        ...
+
+    def mark_triage(
+        self, note: Feedback, *, status: str | None, at: datetime, attempts: int
+    ) -> None:
+        """Record how triage of a stored note went. Raises `RepoError` when the note is gone.
+
+        `status=None` records a failed attempt only: the note stays untriaged and a later
+        sweep tries it again.
+        """
         ...
 
 
@@ -184,6 +206,46 @@ class DynamoFeedbackRepo:
                 kwargs["ExclusiveStartKey"] = last_key
         return found[:limit]
 
+    def list_untriaged(self, household_id: str, *, limit: int = UNTRIAGED_LIMIT) -> list[Feedback]:
+        from boto3.dynamodb.conditions import Attr, Key
+
+        kwargs: dict[str, Any] = {
+            "KeyConditionExpression": Key("PK").eq(_pk(household_id))
+            & Key("SK").begins_with(_SK_PREFIX),
+            "FilterExpression": Attr("triageStatus").not_exists()
+            & Attr("ttl").gt(int(self._clock().timestamp())),
+            # The sweep starts milliseconds after the note it is about was written.
+            "ConsistentRead": True,
+        }
+        found: list[Feedback] = []
+        with _translate_dynamo():
+            # No `Limit`: it would count the notes before the filter drops them.
+            while len(found) < limit:
+                response = self.table.query(**kwargs)
+                found.extend(_item_to_note(i) for i in response.get("Items", []))
+                last_key = response.get("LastEvaluatedKey")
+                if not last_key:
+                    break
+                kwargs["ExclusiveStartKey"] = last_key
+        return found[:limit]
+
+    def mark_triage(
+        self, note: Feedback, *, status: str | None, at: datetime, attempts: int
+    ) -> None:
+        update = "SET triageAttempts = :attempts"
+        values: dict[str, Any] = {":attempts": attempts}
+        if status is not None:
+            update += ", triageStatus = :status, triagedAt = :at"
+            values |= {":status": status, ":at": encode_instant(at)}
+        with _translate_dynamo():
+            self.table.update_item(
+                Key={"PK": _pk(note.household_id), "SK": _sk(note)},
+                UpdateExpression=update,
+                # As in `mark_notified`: a note that TTL removed must stay removed.
+                ConditionExpression="attribute_exists(PK)",
+                ExpressionAttributeValues=values,
+            )
+
 
 def _note_to_item(note: Feedback) -> dict[str, Any]:
     item: dict[str, Any] = {
@@ -203,6 +265,9 @@ def _note_to_item(note: Feedback) -> dict[str, Any]:
         "surface": note.surface,
         "userAgent": note.user_agent,
         "cognitoSub": note.cognito_sub,
+        "triageStatus": note.triage_status,
+        "triagedAt": encode_instant(note.triaged_at) if note.triaged_at else None,
+        "triageAttempts": note.triage_attempts or None,
     }
     item.update({k: v for k, v in optional.items() if v is not None})
     return item
@@ -220,6 +285,9 @@ def _item_to_note(item: dict[str, Any]) -> Feedback:
         user_agent=item.get("userAgent"),
         cognito_sub=item.get("cognitoSub"),
         notified=bool(item.get("notified")),
+        triage_status=item.get("triageStatus"),
+        triaged_at=decode_instant(item["triagedAt"]) if item.get("triagedAt") else None,
+        triage_attempts=int(item.get("triageAttempts", 0)),
     )
 
 
@@ -238,11 +306,22 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at   TEXT NOT NULL,
     notified     INTEGER NOT NULL,
     ttl          INTEGER NOT NULL,
+    triage_status   TEXT,
+    triaged_at      TEXT,
+    triage_attempts INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (household_id, feedback_id)
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_recent
     ON feedback (household_id, created_at, feedback_id);
 """
+
+# Added after the table first shipped; `CREATE TABLE IF NOT EXISTS` leaves an existing
+# file-backed database without them.
+_ADDED_COLUMNS = {
+    "triage_status": "TEXT",
+    "triaged_at": "TEXT",
+    "triage_attempts": "INTEGER NOT NULL DEFAULT 0",
+}
 
 
 @contextmanager
@@ -274,6 +353,10 @@ class SqliteFeedbackRepo:
         # table without a migration step.
         with _translate_sqlite():
             self.conn.executescript(_SCHEMA)
+            present = {row["name"] for row in self.conn.execute("PRAGMA table_info(feedback)")}
+            for column, kind in _ADDED_COLUMNS.items():
+                if column not in present:
+                    self.conn.execute(f"ALTER TABLE feedback ADD COLUMN {column} {kind}")
             self.conn.commit()
 
     def put(self, note: Feedback) -> None:
@@ -282,8 +365,9 @@ class SqliteFeedbackRepo:
                 """
                 INSERT OR REPLACE INTO feedback (
                     household_id, feedback_id, member_id, text, source, surface,
-                    user_agent, cognito_sub, created_at, notified, ttl
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                    user_agent, cognito_sub, created_at, notified, ttl,
+                    triage_status, triaged_at, triage_attempts
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
                     note.household_id,
@@ -297,6 +381,9 @@ class SqliteFeedbackRepo:
                     encode_instant(note.created_at),
                     int(note.notified),
                     note.expires_at(),
+                    note.triage_status,
+                    encode_instant(note.triaged_at) if note.triaged_at else None,
+                    note.triage_attempts,
                 ),
             )
             self.conn.commit()
@@ -326,6 +413,37 @@ class SqliteFeedbackRepo:
             ).fetchall()
         return [_row_to_note(r) for r in rows]
 
+    def list_untriaged(self, household_id: str, *, limit: int = UNTRIAGED_LIMIT) -> list[Feedback]:
+        with _translate_sqlite():
+            rows = self.conn.execute(
+                "SELECT * FROM feedback WHERE household_id = ? AND ttl > ? "
+                "AND triage_status IS NULL ORDER BY created_at, feedback_id LIMIT ?",
+                (household_id, int(self._clock().timestamp()), limit),
+            ).fetchall()
+        return [_row_to_note(r) for r in rows]
+
+    def mark_triage(
+        self, note: Feedback, *, status: str | None, at: datetime, attempts: int
+    ) -> None:
+        with _translate_sqlite():
+            # COALESCE: a failed attempt (no status) leaves what is there alone.
+            changed = self.conn.execute(
+                "UPDATE feedback SET triage_attempts = ?, "
+                "triage_status = COALESCE(?, triage_status), "
+                "triaged_at = COALESCE(?, triaged_at) "
+                "WHERE household_id = ? AND feedback_id = ?",
+                (
+                    attempts,
+                    status,
+                    encode_instant(at) if status is not None else None,
+                    note.household_id,
+                    note.feedback_id,
+                ),
+            ).rowcount
+            self.conn.commit()
+        if not changed:
+            raise RepoError(f"{note.feedback_id} is no longer stored")
+
 
 def _row_to_note(row: sqlite3.Row) -> Feedback:
     return Feedback(
@@ -339,4 +457,7 @@ def _row_to_note(row: sqlite3.Row) -> Feedback:
         user_agent=row["user_agent"],
         cognito_sub=row["cognito_sub"],
         notified=bool(row["notified"]),
+        triage_status=row["triage_status"],
+        triaged_at=decode_instant(row["triaged_at"]) if row["triaged_at"] else None,
+        triage_attempts=row["triage_attempts"],
     )
