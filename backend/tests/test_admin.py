@@ -8,6 +8,9 @@ import pytest
 from airhead import admin
 from airhead.repo.dynamo import DynamoEventRepo, DynamoMemberRepo
 from airhead.repo.feedback import DynamoFeedbackRepo, Feedback
+from airhead.triage import worker
+from airhead.triage.outbox import DynamoOutboxRepo
+from airhead.triage.paraphrase import Paraphrase
 from conftest import TEST_TABLE
 from fakes import make_event
 
@@ -88,7 +91,8 @@ def test_move_event_requires_target_member(table: Any) -> None:
 def test_list_feedback_newest_first(table: Any, capsys: pytest.CaptureFixture[str]) -> None:
     repo = DynamoFeedbackRepo()
     now = datetime.now(UTC).replace(microsecond=0)
-    for i, extra in enumerate([{}, {"surface": "phone", "notified": True}, {"source": "agent"}]):
+    sent = {"surface": "phone", "notified": True, "triage_status": "held"}
+    for i, extra in enumerate([{}, sent, {"source": "agent"}]):
         repo.put(
             Feedback(
                 feedback_id=f"fb_{i}",
@@ -102,11 +106,77 @@ def test_list_feedback_newest_first(table: Any, capsys: pytest.CaptureFixture[st
     assert admin.main(["list-feedback", "--household", "hh_f", "--limit", "2"]) == 0
     newest, middle = ((now + timedelta(seconds=i)).isoformat() for i in (2, 1))
     assert capsys.readouterr().out == (
-        f"{newest}\tmem_kim\tagent/-\tnot-notified\n    note 2\n    second line\n"
-        f"{middle}\tmem_kim\tform/phone\tnotified\n    note 1\n    second line\n"
+        f"{newest}\tmem_kim\tagent/-\tnot-notified\t-\n    note 2\n    second line\n"
+        f"{middle}\tmem_kim\tform/phone\tnotified\theld\n    note 1\n    second line\n"
     )
 
 
 def test_list_feedback_rejects_a_bad_limit(table: Any) -> None:
     with pytest.raises(SystemExit):
         admin.main(["list-feedback", "--household", "hh_f", "--limit", "0"])
+
+
+@pytest.fixture
+def note(table: Any) -> Feedback:
+    admin.main(
+        ["add-member", "--household", "hh_f", "--id", "mem_kim", "--name", "Kim"]
+        + ["--role", "adult", "--color", "#7aa2f7"]
+    )
+    stored = Feedback(
+        feedback_id="fb_1",
+        household_id="hh_f",
+        member_id="mem_kim",
+        text="moon please",
+        source="form",
+        created_at=datetime.now(UTC),
+    )
+    DynamoFeedbackRepo().put(stored)
+    return stored
+
+
+def statuses() -> list[str | None]:
+    return [n.triage_status for n in DynamoFeedbackRepo().list_recent("hh_f")]
+
+
+def test_triage_feedback(
+    note: Feedback, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    said = Paraphrase("idea", True, "agenda", "Show the moon phase", "A wish for a moon icon.")
+    monkeypatch.setattr(worker, "build_paraphraser", lambda: lambda text, *, time_left: said)
+    since = note.created_at.date()
+    capsys.readouterr()
+
+    assert admin.main(["triage-feedback", "--household", "hh_f", "--dry-run"]) == 0
+    assert capsys.readouterr().out == "fb_1\tpublished\n"
+    assert statuses() == [None]
+    assert DynamoOutboxRepo().list_since(since) == []
+
+    assert admin.main(["triage-feedback", "--household", "hh_f"]) == 0
+    assert capsys.readouterr().out == "fb_1\tpublished\n"
+    assert statuses() == ["published"]
+    assert [r.title for r in DynamoOutboxRepo().list_since(since)] == ["Show the moon phase"]
+
+
+@pytest.mark.parametrize("status", ["manual", "held", "private", "noted"])
+def test_mark_feedback(note: Feedback, status: str) -> None:
+    args = ["mark-feedback", "--household", "hh_f", "--id", "fb_1", "--status", status]
+    assert admin.main(args) == 0
+    assert statuses() == [status]
+    assert DynamoFeedbackRepo().list_untriaged("hh_f") == []
+
+
+def test_mark_feedback_says_a_published_note_is_still_out(
+    note: Feedback, capsys: pytest.CaptureFixture[str]
+) -> None:
+    DynamoFeedbackRepo().mark_triage(note, status="published", at=note.created_at, attempts=0)
+    args = ["mark-feedback", "--household", "hh_f", "--id", "fb_1", "--status", "held"]
+    assert admin.main(args) == 0
+    assert "already published" in capsys.readouterr().err
+
+
+def test_mark_feedback_rejects_an_unknown_note_or_status(note: Feedback) -> None:
+    args = ["mark-feedback", "--household", "hh_f", "--id", "fb_2", "--status", "manual"]
+    assert admin.main(args) == 1
+    with pytest.raises(SystemExit):
+        admin.main([*args[:-1], "published"])
+    assert statuses() == [None]
