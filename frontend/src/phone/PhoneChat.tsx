@@ -34,6 +34,7 @@ const SUGGESTIONS: readonly string[] = [
   "What's on today?",
   "What's on this weekend?",
   "Add dentist Thursday at 4",
+  "Move dentist to Friday at 3",
 ];
 
 /** Within this many px of the bottom counts as "reading the newest turn". */
@@ -74,6 +75,8 @@ export function PhoneChat({ chat, actor, actorId, members, intro, active, keyboa
   const stick = useRef(true);
   const composing = useRef(false);
   const heldText = useRef("");
+  /** The last "Change <title> to " put in the composer, to tell it from typed text. */
+  const starter = useRef("");
 
   // Dictation never sends. If the keyboard is mid-composition the text waits
   // for compositionend, so the IME's own buffer is never rewritten under it.
@@ -243,13 +246,26 @@ export function PhoneChat({ chat, actor, actorId, members, intro, active, keyboa
     }
   };
 
-  const pickSuggestion = (text: string) => {
+  const fillComposer = (text: string) => {
     setDraft(text);
     const input = inputRef.current;
     if (input === null) return;
     input.focus();
     // Caret at the end, after React has put the text in.
     requestAnimationFrame(() => input.setSelectionRange(input.value.length, input.value.length));
+  };
+
+  /**
+   * "Change this" on a change card. Like the chips it only fills. Something may
+   * already be typed here, and that is kept: the starter goes on a line below it
+   * (and replaces an earlier starter nobody finished).
+   */
+  const startChange = (title: string) => {
+    const unfinished = draft.endsWith(starter.current) ? starter.current.length : 0;
+    const typed = draft.slice(0, draft.length - unfinished).trimEnd();
+    const text = `Change ${title} to `;
+    starter.current = text;
+    fillComposer(typed.length > 0 ? `${typed}\n${text}` : text);
   };
 
   // Tapping Send must not pull focus off the textarea: the keyboard would
@@ -351,6 +367,9 @@ export function PhoneChat({ chat, actor, actorId, members, intro, active, keyboa
                   action={action}
                   recordKey={`${entry.id}:${index}`}
                   members={members}
+                  onChange={startChange}
+                  // The composer is locked by a gate, and is a note for the files while some are attached.
+                  changeDisabled={gateOpen || attached}
                   {...(entry.answered !== undefined ? { answered: entry.answered } : {})}
                 />
               ),
@@ -425,19 +444,23 @@ export function PhoneChat({ chat, actor, actorId, members, intro, active, keyboa
       ) : null}
 
       {showSuggestions ? (
-        <div className="ph-chips" role="group" aria-label="Suggestions">
-          {SUGGESTIONS.map((text) => (
-            <button
-              key={text}
-              type="button"
-              className="ph-chips__chip"
-              onMouseDown={keepFocus}
-              onClick={() => pickSuggestion(text)}
-            >
-              {text}
-            </button>
-          ))}
-        </div>
+        <>
+          {/* With the keyboard up a small phone has no line to spare: the composer comes first. */}
+          {!keyboardOpen ? <p className="ph-chat__help">Ask to add, move or remove anything.</p> : null}
+          <div className="ph-chips" role="group" aria-label="Suggestions">
+            {SUGGESTIONS.map((text) => (
+              <button
+                key={text}
+                type="button"
+                className="ph-chips__chip"
+                onMouseDown={keepFocus}
+                onClick={() => fillComposer(text)}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        </>
       ) : null}
 
       {voice ? <MicStatus speech={speech} /> : null}

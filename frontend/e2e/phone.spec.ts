@@ -20,6 +20,7 @@ import {
   looseText,
   memberName,
   overlaps,
+  setVisualViewportHeight,
   test,
   viewportSize,
   sized,
@@ -159,6 +160,41 @@ test("a suggestion chip fills and focuses the composer but sends nothing", async
   expect(agent.requests).toEqual([]);
 });
 
+test("the empty chat says events can be changed: a help line and a 'move' chip", async ({ page, agent }) => {
+  await open(page);
+  const help = page.getByText("Ask to add, move or remove anything.");
+  const chip = page.getByRole("button", { name: "Move dentist to Friday at 3" });
+  await expect(help).toBeVisible();
+  await chip.tap();
+  await expect(composer(page)).toHaveValue("Move dentist to Friday at 3");
+  await expect(composer(page)).toBeFocused();
+  expect(agent.requests).toEqual([]);
+
+  agent.reply({ reply: "Moved." });
+  await sendButton(page).tap();
+  await expect(page.locator(".ph-bubble--agent")).toHaveText("Moved.");
+  await expect(help).toHaveCount(0);
+});
+
+for (const { keyboard, ...size } of [
+  { width: 360, height: 640, keyboard: 300 },
+  { width: 740, height: 360, keyboard: 180 },
+]) {
+  test.describe(`empty chat, keyboard up at ${size.width}x${size.height}`, () => {
+    test.use(sized(size));
+
+    test("the help line and chips leave the composer in the visible part", async ({ page }) => {
+      await open(page);
+      const visible = size.height - keyboard;
+      await composer(page).tap();
+      await setVisualViewportHeight(page, visible);
+      const bottom = () => box(page.locator(".ph-chat__composer")).then((b) => b.y + b.height);
+      await expect.poll(bottom).toBeLessThanOrEqual(visible + 1);
+      await expect(page.getByRole("button", { name: "Move dentist to Friday at 3" })).toBeAttached();
+    });
+  });
+}
+
 /* --------------------------------------------------------- agent turn -- */
 
 test("a stubbed turn posts message/now/tz and shows the reply and a change card", async ({ page, agent }) => {
@@ -206,6 +242,59 @@ test("a stubbed turn posts message/now/tz and shows the reply and a change card"
   for (const id of event.memberIds) {
     await expect(card.locator(".ph-change__who")).toContainText(memberName(id));
   }
+});
+
+for (const tool of ["create_event", "update_event"]) {
+  test(`"Change this" after ${tool} fills and focuses the composer and sends nothing`, async ({ page, agent }) => {
+    const eventId = "evt_w13";
+    const starter = `Change ${EVENTS[eventId]?.title} to `;
+    agent.reply({ reply: "Done.", actions: [{ tool, status: "ok", eventId }] });
+    await open(page);
+    await ask(page, "design review friday at 11");
+
+    const change = page.locator("article.ph-change").getByRole("button", { name: "Change this" });
+    await expect(change).toBeVisible();
+    const b = await box(change);
+    expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(44);
+    expect(await horizontalOverflow(page)).toEqual([]);
+
+    await page.locator(".ph-bubble--agent").tap();
+    await composer(page).blur();
+    await change.tap();
+    await expect(composer(page)).toHaveValue(starter);
+    await expect(composer(page)).toBeFocused();
+    const caret = () => composer(page).evaluate((el) => (el as HTMLTextAreaElement).selectionStart);
+    await expect.poll(caret).toBe(starter.length);
+
+    // A second tap does not stack starters, and typed text is never lost.
+    await change.tap();
+    await expect(composer(page)).toHaveValue(starter);
+    await composer(page).fill("also call grandma");
+    await change.tap();
+    await expect(composer(page)).toHaveValue(`also call grandma\n${starter}`);
+    await change.tap();
+    await expect(composer(page)).toHaveValue(`also call grandma\n${starter}`);
+    expect(agent.requests, "only the first message was sent").toHaveLength(1);
+  });
+}
+
+test("'Change this' is not offered for other changes, and is off while a gate is open", async ({ page, agent }) => {
+  agent.reply({ reply: "Hidden.", actions: [{ tool: "set_visibility", status: "ok", eventId: "evt_w13" }] });
+  agent.reply({ reply: "Added.", actions: [{ tool: "create_event", status: "ok", eventId: "evt_w13" }] });
+  agent.reply(deleteGate("evt_w01"));
+  await open(page);
+  const change = page.getByRole("button", { name: "Change this" });
+
+  await ask(page, "hide the design review");
+  await expect(page.locator("article.ph-change")).toHaveCount(1);
+  await expect(change).toHaveCount(0);
+
+  await ask(page, "add design review");
+  await expect(change).toBeEnabled();
+
+  await ask(page, "delete standup today");
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await expect(change).toBeDisabled();
 });
 
 /* ------------------------------------------------- confirmation gate -- */
