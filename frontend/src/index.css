@@ -188,6 +188,8 @@ button {
 .launch {
   min-height: 100%;
   display: grid;
+  /* Not auto: a text field's built-in width would push the card past a phone's edge. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: clamp(1rem, 4vw, 4rem);
 }
@@ -256,6 +258,7 @@ button {
 }
 
 .launch__input {
+  min-width: 0;
   min-height: 4.5rem;
   padding: 0 1.25rem;
   font: inherit;
@@ -269,6 +272,46 @@ button {
 .launch__input:focus-visible {
   outline: 2px solid var(--fg);
   outline-offset: 2px;
+}
+
+/* A password field with its show/hide button inside the right edge. */
+.launch__secret {
+  position: relative;
+  display: grid;
+}
+
+.launch__secret .launch__input {
+  padding-right: max(4.5rem, 44px);
+}
+
+/* Edge draws its own reveal button; one is enough. */
+.launch__input::-ms-reveal {
+  display: none;
+}
+
+.launch__reveal {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: max(4.5rem, 44px);
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  border-radius: 0.75rem;
+}
+
+.launch__reveal[aria-pressed="true"] {
+  color: var(--fg);
+}
+
+.launch__reveal:focus-visible {
+  outline-offset: -4px;
+  border-radius: 0.75rem;
+}
+
+.launch__reveal-icon {
+  width: 2.25rem;
+  height: 2.25rem;
 }
 
 .launch__error {
