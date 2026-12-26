@@ -148,9 +148,19 @@ def test_a_failed_attempt_leaves_the_note_untriaged(backend: Backend) -> None:
     assert backend.notes.list_untriaged(HOUSEHOLD) == [replace(note, triage_attempts=1)]
 
 
-def test_mark_triage_never_brings_a_note_back(backend: Backend) -> None:
+def test_clear_triage(backend: Backend) -> None:
+    note = make_note(notified=True)
+    backend.notes.put(note)
+    backend.notes.mark_triage(note, status="held", at=NOW, attempts=2)
+    backend.notes.clear_triage(note)
+    assert backend.notes.list_untriaged(HOUSEHOLD) == [note]
+
+
+def test_triage_never_brings_a_note_back(backend: Backend) -> None:
     with pytest.raises(RepoError):
         backend.notes.mark_triage(make_note(), status="published", at=NOW, attempts=0)
+    with pytest.raises(RepoError):
+        backend.notes.clear_triage(make_note())
     assert raw_rows(backend) == []
 
 
