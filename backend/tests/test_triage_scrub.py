@@ -217,7 +217,6 @@ def test_an_odd_display_name_is_text_and_not_a_pattern() -> None:
         ("Reply to kid_at_school_dot_example", "email"),
         ("See https://example.com/page", "url"),
         ("See HTTP://EXAMPLE", "url"),
-        ("See http example", "url"),
         ("See ftp://host", "url"),
         ("See www.example", "url"),
         ("See www example", "url"),
@@ -269,6 +268,7 @@ def test_the_digits_of_both_fields_count_together() -> None:
         "Version 1.5.0 shows 12 events at a time.",
         "Importing a .pdf or calendar.ics file fails. It should work.",
         "The dot at the top is hard to see.",
+        "Saving fails with an HTTP 500 error.",
     ],
 )
 def test_ordinary_numbers_and_abbreviations_pass(text: str) -> None:

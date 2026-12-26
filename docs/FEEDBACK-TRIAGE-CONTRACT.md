@@ -240,7 +240,8 @@ lists, never a shell) so the tests are hermetic.
   whose association is `OWNER`, `MEMBER` or `COLLABORATOR`.
 - Writes `.groom/in/known-issues.json`: number, title, labels and the first 600 characters of
   the body of every open issue labelled `groomed`. Only a collaborator or this pipeline can set
-  that label, so text from strangers on this public repository does not reach the model here.
+  that label. Text from strangers reaches the model only through an issue a collaborator
+  chose to label `needs-grooming` (its author can still edit it afterwards) or `groomed`.
 - Working tree: `docs/roadmap-triage` if the branch exists on the remote, with `origin/main`
   merged in (a conflict fails the step with a message to merge or close the roadmap PR);
   otherwise a new `docs/roadmap-triage` from `origin/main`.
@@ -296,8 +297,12 @@ everything from these labels plus the roadmap sections; nothing here depends on 
 
 ## Known limits
 
-- The scrub knows the roster's names. A name outside it (a friend, a pet, a school) is kept out
-  only by the paraphrase prompt. The maintainer sees every filed issue.
+- The scrub knows the roster's names as they are written there. A nickname, a name respelled
+  with digits or split by a space, and a name outside the roster (a friend, a pet, a school)
+  are kept out only by the paraphrase prompt. The maintainer sees every filed issue.
+- What a fully misled grooming model can do is write text: a misleading issue body, one extra
+  issue, a wrong duplicate, odd roadmap rows. All of it is visible, and the roadmap rows wait
+  for a person's merge.
 - The scrub accepts ASCII only, so a household that writes notes in another script would have
   every note `held`.
 - The paraphrase model is the same one the agent uses; no live model call has been part of the

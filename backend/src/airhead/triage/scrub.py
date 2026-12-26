@@ -78,7 +78,9 @@ _CONTACT: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ),
         ("url", rf"(?<![a-z0-9]) dot [^a-z0-9]++ (?:{_TLDS}) (?![a-z0-9])"),
         ("url", r"://"),
-        ("url", r"(?<![a-z0-9]) (?:www|https?) (?![a-z0-9])"),
+        # Not a bare "http": "an HTTP 500 error" is how a bug gets described, and a real link
+        # still needs "://" or a domain, which the rules around this one catch.
+        ("url", r"(?<![a-z0-9]) www (?![a-z0-9])"),
         # A domain names a school or a doctor just as well as a link does.
         ("url", rf"\. (?! (?:{_FILE_TYPES}) (?![a-z0-9]) ) [a-z]{{2}}"),
         ("url", rf"\. [^a-z0-9.]++ (?:{_TLDS}) (?![a-z0-9])"),
