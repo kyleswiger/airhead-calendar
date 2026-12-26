@@ -29,9 +29,9 @@ Ready to build: no open decisions, no infra.
 
 | Item | Issue | Size | Why now |
 |---|---|---|---|
-| Sign-in: show/hide password toggle | [#44](https://github.com/kyleswiger/airhead-calendar/issues/44) | S | Asked for. The first-sign-in password is 12+ characters typed blind on a touch keyboard. |
-| Phone chat: make it obvious that events can be changed by asking | [#45](https://github.com/kyleswiger/airhead-calendar/issues/45) | S | Asked for. Changing an event already works through the agent; nothing on screen says so. |
-| Responsive layout on every screen size, including the last three iPad minis; fix the two kitchen-screen overflows | [#48](https://github.com/kyleswiger/airhead-calendar/issues/48) | M | Owner, 2026-12-25: the screen has been seen cutting off. The kitchen display will start as an iPad mini (744x1133), a size no test covers. |
+| Sign-in: show/hide password toggle | [#44](https://github.com/kyleswiger/airhead-calendar/issues/44) | S | Asked for. The first-sign-in password is 12+ characters typed blind on a touch keyboard. Built: #50. |
+| Phone chat: make it obvious that events can be changed by asking | [#45](https://github.com/kyleswiger/airhead-calendar/issues/45) | S | Asked for. Changing an event already works through the agent; nothing on screen says so. Built: #50. |
+| Responsive layout on every screen size, including the last three iPad minis; fix the two kitchen-screen overflows | [#48](https://github.com/kyleswiger/airhead-calendar/issues/48) | M | Owner, 2026-12-25: the screen has been seen cutting off. The kitchen display will start as an iPad mini (744x1133), a size no test covered. Built: #51. |
 | M3 spike: Google Calendar through a service account, no Workspace | [#49](https://github.com/kyleswiger/airhead-calendar/issues/49) | S | Owner, 2026-12-25: avoid a Workspace seat. About 20 minutes of the owner's clicks decides how M3 is built. |
 
 ## Next
