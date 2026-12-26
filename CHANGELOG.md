@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.6.0](https://github.com/kyleswiger/airhead-calendar/compare/v1.5.0...v1.6.0) (2026-12-26)
+
+
+### Features
+
+* show-password toggle, edit hints in phone chat, push-to-talk for the family ([#50](https://github.com/kyleswiger/airhead-calendar/issues/50)) ([85927a3](https://github.com/kyleswiger/airhead-calendar/commit/85927a351272d7172aaa5bde6aedc638b8496d3b))
+
+
+### Bug Fixes
+
+* fit the kitchen screen to every tablet size, iPad minis included ([#54](https://github.com/kyleswiger/airhead-calendar/issues/54)) ([e16f456](https://github.com/kyleswiger/airhead-calendar/commit/e16f4567a86528e51481f9bc5d56a0653639d91d))
+
 ## [1.5.0](https://github.com/kyleswiger/airhead-calendar/compare/v1.4.0...v1.5.0) (2026-12-22)
 
 
