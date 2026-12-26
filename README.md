@@ -63,9 +63,9 @@ composer, and Agenda and Routines are one tap away.
   Apple for Safari); Airhead never receives or stores audio, only the text, and the text
   lands in the composer to be sent or fixed. The mic is offered in the demo and, since the
   owner's decision of 2026-12-25, the family realm (`VOICE_REALMS` in
-  `frontend/src/phone/voicePolicy.ts`). A Home Screen web app on iOS and iPadOS has no speech
-  recognition, so there the mic does not appear; the keyboard's own dictation key works
-  everywhere.
+  `frontend/src/phone/voicePolicy.ts`). Where the browser has no speech recognition the mic does not
+  appear (reported for Home Screen web apps on iOS and iPadOS; not checked on a device); the
+  keyboard's own dictation key works everywhere.
 - **Installable** from the browser menu (manifest and icons in `frontend/public/`; no
   service worker, so no offline mode). Files in `public/` are not content-hashed but are
   served with a one-year immutable cache, so every reference carries `?v=N`: bump it in
