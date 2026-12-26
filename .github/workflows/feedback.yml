@@ -5,16 +5,19 @@
 #   dispatch with `issue`          groom that issue
 #   `needs-grooming` label added   groom that issue
 #
-# THE ROADMAP PR NEEDS A CLOSE AND REOPEN BEFORE IT CAN MERGE. The groomer works with the job's
-# GITHUB_TOKEN, and GitHub starts no `pull_request` workflows for a PR opened, or a commit pushed,
-# with that token. The required checks therefore stay missing until a person closes and reopens
-# the PR, and again after each later grooming run pushes to it. So: reopen once, when ready to merge.
+# In `groom` the model never holds a token and runs no commands. It reads the checkout and the
+# files `prepare` wrote, and leaves files behind; `apply` checks those and makes every GitHub and
+# git change itself (backend/src/airhead/triage/groom.py). Pattern rules on `gh` commands were not
+# enough: an allowed command can print its own token (`--jq env.GH_TOKEN`).
 #
-# Why GITHUB_TOKEN and not the Claude GitHub App token (the action's default, whose PRs do start
-# workflows): the app token is obtained with an OIDC token, which needs `id-token: write`. The
-# deploy role trusts any job on main that can mint one, so a prompt-injected groomer could ship
-# Lambda code. `groom` reads untrusted text and must never have `id-token: write`; `intake` has it
-# and runs no model.
+# `groom` must never get `id-token: write`. The deploy role trusts any job on main that can mint an
+# OIDC token, and this one runs a model over issue text. `intake` has it and runs no model.
+#
+# THE ROADMAP PR NEEDS A CLOSE AND REOPEN BEFORE IT CAN MERGE. That is the price of the line above:
+# without an OIDC token there is no Claude GitHub App token, only the job's GITHUB_TOKEN, and
+# GitHub starts no `pull_request` workflows for a PR opened, or a commit pushed, with that. The
+# required checks stay missing until a person closes and reopens the PR, and again after each later
+# grooming run pushes to it. So: reopen once, when ready to merge.
 #
 # No loops: label changes and issues created with GITHUB_TOKEN start no workflows. That is also why
 # `groom` runs off intake's output rather than off the label intake puts on its new issues.
@@ -122,9 +125,6 @@ jobs:
       max-parallel: 1
       matrix:
         issue: ${{ fromJSON(needs.intake.outputs.created || format('["{0}"]', github.event.issue.number || inputs.issue)) }}
-    env:
-      # `git rebase --continue` opens an editor; there is nobody to close it.
-      GIT_EDITOR: "true"
     steps:
       - name: Check the issue number
         # Everything below uses this step's output, never the raw value.
@@ -141,49 +141,58 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
-          fetch-depth: 0 # the rolling branch is rebased on main
-          persist-credentials: false # the action gives git its own credentials
+          fetch-depth: 0 # every branch: `prepare` puts the rolling one on top of main
+          persist-credentials: false # only `apply` pushes, with its own
 
-      - name: Make a scratch directory for issue and PR bodies
-        run: |
-          mkdir .groom
-          echo '/.groom/' >> .git/info/exclude
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install
+        run: pip install --quiet ./backend
+
+      # `python -I` runs the installed package and never imports from the checkout, where the
+      # model could have left a file.
+      - name: Prepare
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ steps.issue.outputs.number }}
+        run: python -I -m airhead.triage.groom prepare --repo "$GITHUB_REPOSITORY" --issue "$ISSUE" --dir .groom
 
       - name: Groom
+        if: steps.prepare.outputs.skip != 'true'
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The action itself needs a token and, without this one, would ask for an OIDC token. It
+          # also puts it in the environment of the Claude process. No tool can read it there:
+          # there is no Bash, and the file tools stay inside the checkout.
           github_token: ${{ secrets.GITHUB_TOKEN }}
           # Grants nothing: the owner already has write access. Setting it is what makes the action
-          # treat the run as one that reads untrusted text: secrets other than the GitHub token are
-          # scrubbed from the commands Claude runs, those commands get their own PID namespace, and
-          # the token stays out of .git/config.
+          # treat the run as one that reads untrusted text: secrets are scrubbed from the
+          # environment of subprocesses, and the token stays out of .git/config.
           allowed_non_write_users: ${{ github.repository_owner }}
           prompt: |
             Read `.github/prompts/feedback-groom.md` and follow it exactly.
             The issue number is ${{ steps.issue.outputs.number }}.
             The repository is ${{ github.repository }}.
-          # dontAsk makes the list strict: whatever no rule covers is denied. (The action's default,
-          # auto mode, would let a review approve calls outside the list.) Reading and searching
-          # the checkout needs no rule, so there is no bare `Read`, which would open the whole
-          # runner. git entries without a wildcard are exact commands, so they accept no other
-          # branch, refspec or flag. Editing and closing are limited to this one issue.
+          # --tools is the complete list of tools that exist for this run. (Glob and Grep must be
+          # named: on Linux the default set leaves them out in favour of Bash.) dontAsk denies
+          # whatever no rule allows, instead of the action's default of letting a review decide;
+          # reading and searching inside the checkout is allowed, outside it is not. An `Edit` rule
+          # covers the Write tool too.
           claude_args: >-
             --model sonnet
             --max-turns 80
             --permission-mode dontAsk
-            --allowedTools "Read(./**),Edit(docs/ROADMAP.md),Edit(.groom/**),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh issue create:*),Bash(gh issue comment:*),Bash(gh issue edit ${{ steps.issue.outputs.number }}:*),Bash(gh issue close ${{ steps.issue.outputs.number }}:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(gh pr create:*),Bash(gh pr comment:*),Bash(git status),Bash(git diff),Bash(git diff origin/main),Bash(git log --oneline -20),Bash(git branch -r),Bash(git fetch --prune origin),Bash(git switch -C docs/roadmap-triage origin/main),Bash(git switch -C docs/roadmap-triage origin/docs/roadmap-triage),Bash(git rebase origin/main),Bash(git rebase --continue),Bash(git rebase --abort),Bash(git add docs/ROADMAP.md),Bash(git commit -m:*),Bash(git push --force-with-lease origin docs/roadmap-triage)"
-            --disallowedTools "WebFetch,WebSearch,Read(./.git/**),Bash(*/proc*),Bash(*.git/*),Bash(*agent:claude*)"
+            --tools "Read,Glob,Grep,Edit,Write"
+            --allowedTools "Read(./**),Edit(.groom/out/**),Edit(docs/ROADMAP.md)"
+            --disallowedTools "Bash,WebFetch,WebSearch,mcp__*,Read(./.git/**),Read(//proc/**)"
 
-      - name: Check that the roadmap PR touches only the roadmap
-        # The tool rules above match command text and are not a boundary; this checks the result.
-        if: ${{ !cancelled() && steps.issue.outcome == 'success' }}
+      - name: Apply
+        if: steps.prepare.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          files="$(gh pr list --repo "$GITHUB_REPOSITORY" --head docs/roadmap-triage --state open \
-                     --json files --jq '.[].files[].path')"
-          if grep -vx 'docs/ROADMAP.md' <<<"$files" | grep -q .; then
-            echo "::error::the docs/roadmap-triage PR changes files other than docs/ROADMAP.md; do not merge it"
-            exit 1
-          fi
+          ISSUE: ${{ steps.issue.outputs.number }}
+        run: python -I -m airhead.triage.groom apply --repo "$GITHUB_REPOSITORY" --issue "$ISSUE" --dir .groom
