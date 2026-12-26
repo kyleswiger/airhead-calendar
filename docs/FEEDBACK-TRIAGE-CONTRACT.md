@@ -45,7 +45,7 @@ Added to `PK = HH#<householdId>, SK = FEEDBACK#<createdAt>#<feedbackId>`:
 
 | Attribute | Meaning |
 |---|---|
-| `triageStatus` | absent = not triaged yet. `published` (outbox record written), `noted` (praise or other: nothing to file), `private` (not about the app), `held` (scrub refused or model failed twice), `manual` (handled by hand; set with the admin CLI). |
+| `triageStatus` | absent = not triaged yet. `published` (outbox record written), `noted` (praise or other: nothing to file), `private` (not about the app), `held` (the paraphrase was unusable or refused by the scrub twice), `manual` (handled by hand; set with the admin CLI). |
 | `triagedAt` | ISO 8601 UTC |
 | `triageAttempts` | number; the worker gives up and writes `held` at 2 |
 
@@ -100,8 +100,11 @@ Per sweep: `list_untriaged(AIRHEAD_FAMILY_HOUSEHOLD_ID, limit=25)`, then for eac
 3. Decide: `about_app == false` → `private`. `kind` in (`praise`, `other`) → `noted`. Otherwise
    write the outbox record, then mark `published`. Outbox first: a crash in between means the
    next sweep rewrites the same key, which is harmless.
-4. A model error, unparseable output or a scrub rejection increments `triageAttempts`; one retry
-   in a later sweep, then `held`.
+4. Unusable model output or a scrub rejection increments `triageAttempts`; one retry in a later
+   sweep, then `held`. A failure to reach the model at all (transport error, timeout, access
+   denied, throttling) changes nothing on the note: it stays in the queue and the sweep reports
+   it under `error`. When the first note of a sweep fails that way the sweep stops, since the
+   rest would too.
 5. Time budget: the handler takes its deadline from the Lambda context (90 s without one) and
    the sweep stops starting new notes with less than 30 s left; the rest wait for the next
    trigger. One model call is capped at 20 s.
@@ -115,11 +118,15 @@ does nothing.
 
 Admin CLI (`python -m airhead.admin`):
 
-- `list-feedback` prints the triage status as a fifth column (`-` when absent).
+- `list-feedback` prints the triage status as a fifth column (`-` when absent) and the note's
+  id as a sixth.
 - `triage-feedback --household <id> [--dry-run]` runs one sweep with the caller's credentials;
   `--dry-run` prints the would-be status per note id and writes nothing.
-- `mark-feedback --household <id> --id fb_… --status manual|held|private|noted` sets a status by
-  hand (for notes groomed before this pipeline existed, or to pull one back).
+- `mark-feedback --household <id> --id fb_… --status manual|held|private|noted|retry` sets a
+  status by hand. `retry` clears the status and the attempt count so the next sweep takes the
+  note again. Marking a note that was already `published` does not recall it: the outbox record
+  and any issue filed from it remain, and the CLI says so. A note that always fails with a
+  non-content error blocks the sweep until it is marked `manual`.
 
 ## Infra: `infra/triage.tf`
 
@@ -231,6 +238,14 @@ not follow them.
 `feedback` (came from a note) · `needs-grooming` → `groomed` · `agent:claude` (a person's
 decision to have it built; picked up by `claude-implement.yml`). A later factory agent can drive
 everything from these labels plus the roadmap sections; nothing here depends on it.
+
+## Known limits
+
+- The scrub knows the roster's names. A name outside it (a friend, a pet, a school) is kept out
+  only by the paraphrase prompt, so the outbox is "name-free" by design and by test for the
+  household, and by instruction for everyone else. The maintainer sees every filed issue.
+- The paraphrase model is the same one the agent uses; no live model call has been part of the
+  test suite.
 
 ## Turning it on
 
