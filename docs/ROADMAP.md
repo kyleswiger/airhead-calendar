@@ -29,9 +29,6 @@ Ready to build: no open decisions, no infra.
 
 | Item | Issue | Size | Why now |
 |---|---|---|---|
-| Sign-in: show/hide password toggle | [#44](https://github.com/kyleswiger/airhead-calendar/issues/44) | S | Asked for. The first-sign-in password is 12+ characters typed blind on a touch keyboard. Built: #50. |
-| Phone chat: make it obvious that events can be changed by asking | [#45](https://github.com/kyleswiger/airhead-calendar/issues/45) | S | Asked for. Changing an event already works through the agent; nothing on screen says so. Built: #50. |
-| Responsive layout on every screen size, including the last three iPad minis; fix the two kitchen-screen overflows | [#48](https://github.com/kyleswiger/airhead-calendar/issues/48) | M | Owner, 2026-12-25: the screen has been seen cutting off. The kitchen display will start as an iPad mini (744x1133), a size no test covered. Built: #51. |
 | M3 spike: Google Calendar through a service account, no Workspace | [#49](https://github.com/kyleswiger/airhead-calendar/issues/49) | S | Owner, 2026-12-25: avoid a Workspace seat. About 20 minutes of the owner's clicks decides how M3 is built. |
 
 ## Next
@@ -51,7 +48,7 @@ PRD §15 milestones not yet started. M0 to M2 are done.
 |---|---|---|
 | M3 | Calendar adapters and the sync Lambda. The adapter protocol and its contract suite are in `backend/src/airhead/adapters/`; no provider is implemented. Order after the 2026-12-25 research: ICS subscription feeds first (no sign-in at all; covers teams, schools, holidays), then Google, then Microsoft Graph and iCloud CalDAV. | The result of [#49](https://github.com/kyleswiger/airhead-calendar/issues/49) for Google. Nothing for ICS. |
 | M4 | Dedup and merge, tier classifier, review queue | M3 |
-| M5 | Kitchen display. It starts as an iPad mini (6th generation, 64 GB) rather than the PRD's laptop: Guided Access with Auto-Lock off, Screen Wake Lock re-requested when the page becomes visible, an in-app night dim, an offline copy of the day with a "last synced" time, auto-reload after an error. That model has no charge limit, so permanent power wants a timed plug. | [#48](https://github.com/kyleswiger/airhead-calendar/issues/48) for the layout; the mount |
+| M5 | Kitchen display. It starts as an iPad mini (6th generation, 64 GB) rather than the PRD's laptop: Guided Access with Auto-Lock off, Screen Wake Lock re-requested when the page becomes visible, an in-app night dim, an offline copy of the day with a "last synced" time, auto-reload after an error. That model has no charge limit, so permanent power wants a timed plug. | A real-device check of the layout; the mount |
 | M6 | Voice on the kitchen screen, SMS channel. Browser speech recognition is not available to a Home Screen web app on iPadOS, so kitchen voice means either running in a Safari tab or recording in the page and transcribing server-side. | A choice between those two; SMS carrier registration (PRD §17 R3) |
 
 ## Backlog
@@ -75,8 +72,8 @@ Nothing below can move without the owner.
 
 1. [#49](https://github.com/kyleswiger/airhead-calendar/issues/49): create the Cloud project and service account, store the key, share one test
    calendar. The outcome picks the Google route for M3.
-2. Real-device check of [#48](https://github.com/kyleswiger/airhead-calendar/issues/48) on both iPad minis once it ships (Safari tab and Home
-   Screen app, both orientations).
+2. Real-device check of the tablet layout (#48, shipped) on both iPad minis: Safari tab and
+   Home Screen app, both orientations.
 3. M6: kitchen voice in a Safari tab, or server-side transcription.
 
 Decided 2026-12-25: push-to-talk on the phone is on for the family household; the two
@@ -153,6 +150,7 @@ hardware they already bought and cloud lock-in.
 
 | Version | Date | What |
 |---|---|---|
+| next release | 2026-12-25 | Show/hide password at sign-in (#44); phone chat shows that events can be changed by asking (#45); push-to-talk for the family on the phone; layout fits every tablet size, iPad minis included (#48) |
 | 1.5.0 | 2026-12-22 | Import events from shared calendar links, PDFs and photos |
 | 1.4.0 | 2026-12-22 | Feedback to the maintainer from the phone form or the agent |
 | 1.3.0 | 2026-12-21 | Phone surface: chat-first home, push-to-talk (demo), agenda, install |
@@ -169,5 +167,5 @@ One row per note, newest first. Read the notes themselves with
 
 | Date | Via | Summary | Outcome |
 |---|---|---|---|
-| 2026-12-25 | agent, tablet | Wants a way to see the password while typing it at sign-in | #44 (Now) |
-| 2026-12-25 | phone form, tablet | Could not tell how to change an event after adding it, or whether asking the agent was the way | #45 (Now) for the wayfinding, #46 (Next) for direct editing |
+| 2026-12-25 | agent, tablet | Wants a way to see the password while typing it at sign-in | #44 (shipped) |
+| 2026-12-25 | phone form, tablet | Could not tell how to change an event after adding it, or whether asking the agent was the way | #45 (shipped) for the wayfinding, #46 (Next) for direct editing |
