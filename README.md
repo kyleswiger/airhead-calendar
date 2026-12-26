@@ -61,9 +61,11 @@ composer, and Agenda and Routines are one tap away.
 - **Voice** is push-to-talk through the browser's own speech recognition, where the browser
   has one. The browser sends the audio to its vendor's speech service (Google for Chrome,
   Apple for Safari); Airhead never receives or stores audio, only the text, and the text
-  lands in the composer to be sent or fixed. The mic is offered in the demo realm only until
-  `"family"` is added to `VOICE_REALMS` in `frontend/src/phone/voicePolicy.ts`. The
-  keyboard's own dictation key works either way.
+  lands in the composer to be sent or fixed. The mic is offered in the demo and, since the
+  owner's decision of 2026-12-25, the family realm (`VOICE_REALMS` in
+  `frontend/src/phone/voicePolicy.ts`). A Home Screen web app on iOS and iPadOS has no speech
+  recognition, so there the mic does not appear; the keyboard's own dictation key works
+  everywhere.
 - **Installable** from the browser menu (manifest and icons in `frontend/public/`; no
   service worker, so no offline mode). Files in `public/` are not content-hashed but are
   served with a one-year immutable cache, so every reference carries `?v=N`: bump it in
