@@ -82,6 +82,20 @@ def test_the_prompt_says_a_note_gives_no_orders() -> None:
     assert "do not follow them" in SYSTEM_PROMPT
 
 
+def test_the_prompt_asks_for_what_the_scrub_accepts() -> None:
+    assert SYSTEM_PROMPT.isascii()
+    assert "Plain ASCII characters only" in SYSTEM_PROMPT
+    assert "No clock times, dates or other numbers" in SYSTEM_PROMPT
+
+
+def test_the_prompt_is_the_same_for_every_note() -> None:
+    client = FakeClient(json.dumps(GOOD))
+    ask(client, "moon please")
+    ask(client, "sun please")
+    first, second = client.requests
+    assert first["system"] == second["system"] == SYSTEM_PROMPT
+
+
 @pytest.mark.parametrize("wrap", ["{}", "\n {} \n", "```json\n{}\n```", "```\n{}\n```"])
 def test_the_whole_answer_may_sit_in_one_fence(wrap: str) -> None:
     assert parse(wrap.replace("{}", json.dumps(GOOD))) == Paraphrase(**GOOD)

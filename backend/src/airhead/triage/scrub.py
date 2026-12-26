@@ -2,13 +2,19 @@
 
 Deterministic on purpose. The model is asked not to name anyone or quote the note; this is
 what happens when it does anyway. It rejects rather than repairs, because text with a name
-cut out of it still says who it was about. The exception is characters that mean something
-to GitHub (mentions, links, issue numbers, tags): those are removed.
+cut out of it still says who it was about, and it rejects what it is unsure about: a note
+that is held costs the maintainer a minute, a published name cannot be taken back. The
+exception is characters that mean something to GitHub (mentions, links, issue numbers,
+tags): those are removed.
 
-Every check runs on the text as the model wrote it and again on the text that would be
-published: removing a character can hide an email address, and can also assemble a name.
+Title and summary are checked as one text, so nothing gets by in two halves. Every check
+runs on that text as the model wrote it and again as it would be published: removing a
+character can hide an email address, and can also assemble a name.
 
 A rejection carries a reason code and never the text, so it is safe to log.
+
+The patterns run over untrusted text, so they are all linear: every repeated class is
+possessive, or bounded, or followed by something it cannot itself match.
 """
 
 from __future__ import annotations
@@ -21,27 +27,66 @@ from dataclasses import dataclass
 
 MAX_TITLE = 80
 MAX_SUMMARY = 400
-MIN_NAME = 3
-COPIED_WORDS = 6
+MIN_NAME = 2
+# From this length on a name is rejected even inside another word. Shorter ones are inside
+# too many ordinary words ("sam" in "sample") for that.
+MIN_NAME_ANYWHERE = 5
+COPIED_WORDS = 5
+MAX_DIGITS = 6
 
 _REMOVED = str.maketrans("", "", "<>[]`@#")
-# Everything people and keyboards use as an apostrophe. Some of these are letters to
-# Unicode, and would otherwise make "Sam's" one long word.
+# What a model writes when it means the ASCII character. Punctuation and spaces only, and
+# only these: mapping letters would turn a look-alike into the name it imitates.
+_TYPOGRAPHY = str.maketrans(
+    {
+        **dict.fromkeys("\u2018\u2019\u201a\u201b", "'"),
+        **dict.fromkeys("\u201c\u201d\u201e\u201f", '"'),
+        **dict.fromkeys("\u2013\u2014\u2212", "-"),  # en dash, em dash, minus
+        **dict.fromkeys("\u2022\u00b7", "-"),  # bullet, middle dot
+        **dict.fromkeys("\u00a0\u202f\u2009", " "),  # no-break, narrow no-break, thin
+        "\u2026": "...",
+    }
+)
+_LINE_BREAKS = str.maketrans(dict.fromkeys("\t\n\v\f\r", " "))
+# What people type as an apostrophe. Some of these are letters to Unicode.
 _APOSTROPHES = dict.fromkeys(
     map(ord, "\u2018\u2019\u201b\u02b9\u02bb\u02bc\u2032\u00b4\uff07`"), "'"
 )
+# Letters that do not decompose into an ASCII one and an accent. The published text is
+# ASCII, so this is how the names they are in would be spelled there.
+_LATIN = str.maketrans(
+    {"æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i"}
+)
 
-# All of these are linear: one character class at a time, nothing nested that can overlap.
 _WORD = re.compile(r"[^\W_]+")
-_EMAIL = re.compile(r"[^\s@]@[^\s@]")
-# With a scheme, with www, or bare ("example.com"): a domain names a school or a doctor
-# just as well as a link does.
-_URL = re.compile(r"://|\bwww\.|[^\W_]\.[^\W\d_]{2,}")
-# Seven digits with nothing between them, or spaced the way a phone number is.
-_DIGITS = re.compile(r"\d(?:[\s()./+\u2010-\u2015-]{0,3}\d){6}")
+# Words in a display name that are not anyone's name. "family" is also in every paraphrase:
+# the prompt asks for "a family member".
+_NOT_NAMES = frozenset({"and", "the", "of", "family"})
 
-# Joining words in a display name ("Sam and Riley"), which are not anyone's name.
-_NOT_NAMES = frozenset({"and", "the"})
+# Everything below runs on lowercase ASCII.
+_FILE_TYPES = "ics|pdf|png|jpg|jpeg|heic|csv"  # an import app talks about these
+_TLDS = "com|org|net|edu|gov|io"
+_CONTACT: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    (reason, re.compile(pattern, re.X))
+    for reason, pattern in (
+        ("email", r"[^\s@]@[^\s@]"),
+        ("email", r"[(\[{<] \s*+ (?:at|dot) \s*+ [)\]}>]"),
+        # "kid at school dot org": one to three words in between.
+        (
+            "email",
+            r"(?<![a-z0-9]) at [^a-z0-9]++ (?:[a-z0-9]++ [^a-z0-9]++){1,3}? dot (?![a-z0-9])",
+        ),
+        ("url", rf"(?<![a-z0-9]) dot [^a-z0-9]++ (?:{_TLDS}) (?![a-z0-9])"),
+        ("url", r"://"),
+        ("url", r"(?<![a-z0-9]) (?:www|https?) (?![a-z0-9])"),
+        # A domain names a school or a doctor just as well as a link does.
+        ("url", rf"\. (?! (?:{_FILE_TYPES}) (?![a-z0-9]) ) [a-z]{{2}}"),
+        ("url", rf"\. [^a-z0-9.]++ (?:{_TLDS}) (?![a-z0-9])"),
+        # GitHub links these, and "Fixes GH-12" in an issue or a commit closes one.
+        ("reference", r"(?<![a-z0-9]) gh-\d"),
+        ("reference", r"/ [^\s/\#]*+ \#\d"),
+    )
+)
 
 
 class ScrubRejected(Exception):
@@ -58,27 +103,26 @@ class Scrubbed:
 
 def scrub(title: str, summary: str, *, note: str, names: Iterable[str]) -> Scrubbed:
     """The publishable title and summary, or `ScrubRejected`."""
+    title, summary = title.translate(_TYPOGRAPHY), summary.translate(_TYPOGRAPHY)
+    done = Scrubbed(title=_clean(title, MAX_TITLE), summary=_clean(summary, MAX_SUMMARY))
     roster = [pattern for name in names for pattern in _name_patterns(name)]
-    copied = _sequences(note)
-    return Scrubbed(
-        title=_scrub_field(title, MAX_TITLE, roster, copied),
-        summary=_scrub_field(summary, MAX_SUMMARY, roster, copied),
-    )
+    copied = _copies(note)
+    _check(f"{title}\n{summary}", roster, copied)
+    _check(f"{done.title}\n{done.summary}", roster, copied)
+    return done
 
 
-def _scrub_field(
-    text: str, limit: int, roster: list[re.Pattern[str]], copied: set[tuple[str, ...]]
-) -> str:
-    # First, so that nothing below ever works on more than a few hundred characters.
-    if len(text) > limit:
-        raise ScrubRejected("too_long")
-    cleaned = _clean(text)
+def _clean(text: str, limit: int) -> str:
+    """One line of printable ASCII, without the characters GitHub gives a meaning."""
+    # Look-alike letters, combining marks and invisible characters are endless; ASCII is not.
+    if not text.isascii():
+        raise ScrubRejected("not_ascii")
+    plain = "".join(c for c in text.translate(_LINE_BREAKS) if c.isprintable())
+    cleaned = " ".join(plain.translate(_REMOVED).split())
     if not cleaned:
         raise ScrubRejected("empty")
-    if len(cleaned) > limit:  # compatibility characters can expand
+    if len(cleaned) > limit:
         raise ScrubRejected("too_long")
-    for version in (text, cleaned):
-        _check(version, roster, copied)
     return cleaned
 
 
@@ -86,53 +130,66 @@ def _check(text: str, roster: list[re.Pattern[str]], copied: set[tuple[str, ...]
     # "&commat;" is an "@" once GitHub has rendered it.
     if html.unescape(text) != text:
         raise ScrubRejected("entity")
-    folded = _fold(text)
-    if any(pattern.search(folded) for pattern in roster):
+    lower = text.lower()
+    # "SamAlex" is two words to whoever reads it.
+    parted = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", text).lower()
+    if any(pattern.search(lower) or pattern.search(parted) for pattern in roster):
         raise ScrubRejected("name")
-    if _EMAIL.search(folded):
-        raise ScrubRejected("email")
-    if _URL.search(folded):
-        raise ScrubRejected("url")
-    if _DIGITS.search(folded):
+    for reason, pattern in _CONTACT:
+        if pattern.search(lower):
+            raise ScrubRejected(reason)
+    if sum(c.isdigit() for c in text) > MAX_DIGITS:
         raise ScrubRejected("digits")
-    if not copied.isdisjoint(_sequences(text)):
+    words = _words(text)
+    if any(not copied.isdisjoint(_sequences(words, n)) for n in {len(c) for c in copied}):
         raise ScrubRejected("copied")
 
 
-def _clean(text: str) -> str:
-    """One line, without control, invisible or special characters."""
-    # Normalized first: a full-width "@" is an "@" to whoever reads it.
-    normal = unicodedata.normalize("NFKC", text)
-    return " ".join(_visible(normal).translate(_REMOVED).split())
-
-
-def _visible(text: str) -> str:
-    return "".join(
-        " " if c.isspace() else c
-        for c in text
-        if c.isspace() or not unicodedata.category(c).startswith("C")
-    )
-
-
-def _fold(text: str) -> str:
-    """For comparing only: no case, no accents, one kind of apostrophe, single spaces."""
-    plain = unicodedata.normalize("NFKD", _visible(text.translate(_APOSTROPHES)))
-    bare = "".join(c for c in plain if unicodedata.category(c) != "Mn")
-    return " ".join(bare.casefold().split())
+# --- names --------------------------------------------------------------------
 
 
 def _name_patterns(name: str) -> list[re.Pattern[str]]:
-    """The whole display name, and each of its words: "Sam" gives "Sam Rivers" away too."""
-    folded = _fold(name)
-    words = _WORD.findall(folded)
-    if not words or len(folded) < MIN_NAME:
-        return []
-    found = {r"[\W_]{1,3}".join(map(re.escape, words))}
-    found |= {re.escape(w) for w in words if len(w) >= MIN_NAME and w not in _NOT_NAMES}
-    # Not `\b`: an underscore would count as part of the word and hide the name.
-    return [re.compile(rf"(?<![^\W_]){each}(?![^\W_])") for each in sorted(found)]
+    """Patterns for each word of a display name, and for all of it ("J. R." has no words)."""
+    words = re.findall(r"[a-z]+", _fold(name).translate(_LATIN))
+    names = {w for w in [*words, "".join(words)] if len(w) >= MIN_NAME} - _NOT_NAMES
+    return [re.compile(pattern) for each in sorted(names) for pattern in _spellings(each)]
 
 
-def _sequences(text: str) -> set[tuple[str, ...]]:
-    words = _WORD.findall(_fold(text).replace("'", ""))
-    return {tuple(words[i : i + COPIED_WORDS]) for i in range(len(words) - COPIED_WORDS + 1)}
+def _spellings(name: str) -> list[str]:
+    start, end = r"(?<![a-z])", r"(?:'?e?s)?(?![a-z])"  # "sam", "sams", "sam's", "sam2"
+    # With punctuation anywhere between the letters: "s-a-m", "s**am**". Not with spaces,
+    # or "the length" would contain "helen".
+    punctuated = r"[^a-z0-9\s]*+".join(name)
+    # With something, spaces included, between all of them: "s a m", "t. j.". Not after an
+    # apostrophe inside a word: "it's a m...".
+    spaced = r"[^a-z0-9]++".join(name)
+    anywhere = len(name) >= MIN_NAME_ANYWHERE
+    return [
+        punctuated if anywhere else f"{start}{punctuated}{end}",
+        f"(?<![a-z0-9]')(?<![a-z0-9]){spaced}{end}",
+    ]
+
+
+# --- copies of the note -------------------------------------------------------
+
+
+def _copies(note: str) -> set[tuple[str, ...]]:
+    """The runs of words that would quote the note: the whole of it when it is short."""
+    words = _words(note)
+    return _sequences(words, min(COPIED_WORDS, len(words))) if words else set()
+
+
+def _sequences(words: list[str], length: int) -> set[tuple[str, ...]]:
+    return {tuple(words[i : i + length]) for i in range(len(words) - length + 1)}
+
+
+def _words(text: str) -> list[str]:
+    return _WORD.findall(_fold(text).translate(_LATIN).replace("'", ""))
+
+
+def _fold(text: str) -> str:
+    """For comparing only: no case, no accents, no invisible characters, one apostrophe."""
+    plain = unicodedata.normalize("NFKD", text.translate(_APOSTROPHES))
+    return "".join(
+        c for c in plain if c.isspace() or unicodedata.category(c)[0] not in "CM"
+    ).casefold()

@@ -32,6 +32,7 @@ GH_TIMEOUT_SECONDS = 60
 Gh = Callable[[Sequence[str]], str]  # arguments after `gh` -> stdout
 Fetch = Callable[[date], list[OutboxRecord]]
 
+MARKER_SEARCH = '"feedback-id" in:body'
 _MARKER = re.compile(r"<!-- feedback-id: ([A-Za-z0-9_-]{1,64}) -->")
 _ISSUE_URL = re.compile(r"/issues/([0-9]+)\s*\Z")
 
@@ -91,11 +92,15 @@ def run_intake(
 
 
 def _filed(repo: str, gh: Gh) -> set[str]:
-    listed = gh(
-        ["issue", "list", "--repo", repo, "--label", "feedback", "--state", "all"]
-        + ["--limit", str(MAX_ISSUES_LISTED), "--json", "body"]
-    )
-    return {i for issue in json.loads(listed) for i in _MARKER.findall(issue["body"] or "")}
+    """Note ids that any issue carries, whatever its labels: a person may change those.
+
+    Asked twice. The listing is always current but stops at the newest issues; the search
+    reaches the rest, but its index can miss an issue filed minutes ago.
+    """
+    listing = ["issue", "list", "--repo", repo, "--state", "all"]
+    listing += ["--limit", str(MAX_ISSUES_LISTED), "--json", "body"]
+    issues = json.loads(gh(listing)) + json.loads(gh([*listing, "--search", MARKER_SEARCH]))
+    return {i for issue in issues for i in _MARKER.findall(issue["body"] or "")}
 
 
 def _create(repo: str, record: OutboxRecord, gh: Gh) -> int:

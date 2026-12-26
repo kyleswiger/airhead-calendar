@@ -40,6 +40,8 @@ class FakeGh:
 
     def __init__(self, bodies: Sequence[str | None] = (), fail_at: int | None = None) -> None:
         self.bodies = list(bodies)
+        self.searched: list[str] = []  # bodies only the search finds
+        self.unindexed = False
         self.fail_at = fail_at
         self.calls: list[list[str]] = []
 
@@ -47,7 +49,10 @@ class FakeGh:
         assert all(isinstance(a, str) for a in args)
         self.calls.append(list(args))
         if args[:2] == ["issue", "list"]:
-            return json.dumps([{"body": b} for b in self.bodies])
+            if "--search" not in args:
+                return json.dumps([{"body": b} for b in self.bodies])
+            found = [] if self.unindexed else [b for b in self.bodies if "feedback-id" in (b or "")]
+            return json.dumps([{"body": b} for b in [*found, *self.searched]])
         assert args[:2] == ["issue", "create"]
         if len(self.bodies) == self.fail_at:
             raise GhError("exit 1: label not found")
@@ -68,11 +73,12 @@ def test_the_issue_is_the_contract() -> None:
     gh = FakeGh()
     result = run(gh, make_record())
     assert result.created == [101]
-    listing, create = gh.calls
-    assert listing == (
-        ["issue", "list", "--repo", REPO, "--label", "feedback", "--state", "all"]
-        + ["--limit", "500", "--json", "body"]
-    )
+    listing, search, create = gh.calls
+    # No `--label`: a label someone removed must not get the note filed again.
+    expected = ["issue", "list", "--repo", REPO, "--state", "all"]
+    expected += ["--limit", "500", "--json", "body"]
+    assert listing == expected
+    assert search == [*expected, "--search", '"feedback-id" in:body']
     body = (
         "<!-- feedback-id: fb_000000000001 -->\n"
         "**Source:** family feedback, 2026-08-01, via form, phone, phone\n"
@@ -99,6 +105,24 @@ def test_a_second_run_files_nothing() -> None:
     assert run(gh, *records).created == [103, 104]
     again = run(gh, *records, make_record(3))
     assert (again.records, again.skipped, again.created) == (3, 2, [105])
+
+
+def test_a_groomed_issue_with_other_text_and_labels_still_counts() -> None:
+    marker = "<!-- feedback-id: fb_000000000001 -->"
+    gh = FakeGh([f"## Problem\nRewritten.\n\n{marker}\r\nmore"])
+    assert run(gh, make_record(1)).skipped == 1
+
+
+def test_an_issue_the_search_has_not_indexed_yet_still_counts() -> None:
+    gh = FakeGh([issue_body(make_record(1))])
+    gh.unindexed = True
+    assert run(gh, make_record(1)).skipped == 1
+
+
+def test_an_issue_too_old_for_the_listing_still_counts() -> None:
+    gh = FakeGh()
+    gh.searched = [issue_body(make_record(1))]
+    assert run(gh, make_record(1)).skipped == 1
 
 
 def test_at_most_ten_a_run_oldest_first() -> None:

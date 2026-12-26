@@ -55,6 +55,8 @@ Rules for "title" and "summary":
 events, or health or money details. If the note needs one to make sense, say it in general \
 terms ("an event", "a relative").
 - Use your own words throughout. Do not quote the note or reuse its phrases.
+- Plain ASCII characters only: straight quotes, and a hyphen where you want a dash.
+- No clock times, dates or other numbers unless the request cannot be understood without one.
 - No links, email addresses, phone numbers, markdown or HTML.
 - If "about_app" is false, the title is "Not about the app" and the summary is "The note \
 is about something else."
