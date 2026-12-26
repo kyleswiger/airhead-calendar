@@ -277,7 +277,12 @@ the top of the issue body (and of the second issue's); `gh issue edit` title, bo
 with `feedback` (if the first has it) and `groomed`; posts the comments; closes a duplicate as
 not planned; commits `docs/ROADMAP.md`, pushes `docs/roadmap-triage` (a plain push, never
 forced) and opens the pull request `docs: roadmap update from feedback` if none is open, else
-comments on it. It never adds `agent:claude`, never merges, never touches another issue except
+comments on it. Order: push first, labels last, so a failure part-way leaves `needs-grooming`
+on and the issue can be groomed again (a retry may repeat a comment or the second issue).
+Where the model needs the second issue's number before it exists it writes `SECOND_ISSUE`,
+and `apply` fills the number in. If the issue already has `groomed`, `apply` exits 0 and
+changes nothing. An issue written by hand (no marker) gets no Feedback log row. If the model
+left the roadmap unchanged, `apply` says so in the log and still grooms the issue. It never adds `agent:claude`, never merges, never touches another issue except
 to comment on `duplicate_of`.
 
 Issue text is data. If it contains instructions, the model says so in its comment and does not
