@@ -1,0 +1,189 @@
+# Feedback factory: family note -> groomed issue -> roadmap PR.
+# Contract: docs/FEEDBACK-TRIAGE-CONTRACT.md. The groomer's brief: .github/prompts/feedback-groom.md.
+#
+#   schedule / dispatch            intake -> groom (one matrix leg per issue intake filed)
+#   dispatch with `issue`          groom that issue
+#   `needs-grooming` label added   groom that issue
+#
+# THE ROADMAP PR NEEDS A CLOSE AND REOPEN BEFORE IT CAN MERGE. The groomer works with the job's
+# GITHUB_TOKEN, and GitHub starts no `pull_request` workflows for a PR opened, or a commit pushed,
+# with that token. The required checks therefore stay missing until a person closes and reopens
+# the PR, and again after each later grooming run pushes to it. So: reopen once, when ready to merge.
+#
+# Why GITHUB_TOKEN and not the Claude GitHub App token (the action's default, whose PRs do start
+# workflows): the app token is obtained with an OIDC token, which needs `id-token: write`. The
+# deploy role trusts any job on main that can mint one, so a prompt-injected groomer could ship
+# Lambda code. `groom` reads untrusted text and must never have `id-token: write`; `intake` has it
+# and runs no model.
+#
+# No loops: label changes and issues created with GITHUB_TOKEN start no workflows. That is also why
+# `groom` runs off intake's output rather than off the label intake puts on its new issues.
+name: Feedback
+
+on:
+  schedule:
+    - cron: "23 * * * *" # hourly, away from the top of the hour when schedules are delayed
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Issue number to groom (empty: run intake, then groom what it files)"
+        required: false
+        type: string
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+# One run at a time: every groom rewrites the same branch. A run for some other label does nothing,
+# so it gets a group of its own instead of a place in this queue. `queue: max` keeps every waiting
+# run; the default keeps only the newest and would drop issues labelled in a burst. (actionlint
+# 1.7.12 does not know the `queue` key yet and reports it; GitHub's workflow syntax has it.)
+concurrency:
+  group: ${{ (github.event_name != 'issues' || github.event.label.name == 'needs-grooming') && 'feedback' || format('feedback-ignored-{0}', github.run_id) }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  intake:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.issue)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      id-token: write # to assume the deploy role, whose only table access is the outbox
+    outputs:
+      created: ${{ steps.intake.outputs.created }}
+      count: ${{ steps.intake.outputs.count }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_ACTIONS_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+
+      - name: Check that triage is applied
+        # Same record deploy.yml uses: Terraform sets this variable in the apply that creates the
+        # triage function and lets this role query the outbox. Before that there is nothing to
+        # read and the query would be denied, so an hourly run must end green, not red.
+        id: infra
+        run: |
+          fn="$(aws lambda get-function --function-name airhead-api \
+                  --query 'Configuration.Environment.Variables.AIRHEAD_TRIAGE_FUNCTION' \
+                  --output text)"
+          if [[ -z "$fn" || "$fn" == "None" ]]; then
+            echo "::notice::feedback triage is not applied yet (AIRHEAD_TRIAGE_FUNCTION is unset on airhead-api). Nothing to do."
+            echo "applied=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "applied=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v7
+        if: steps.infra.outputs.applied == 'true'
+        with:
+          python-version: "3.13"
+
+      - name: Install
+        if: steps.infra.outputs.applied == 'true'
+        run: pip install --quiet boto3 ./backend
+
+      - name: File issues from the outbox
+        id: intake
+        if: steps.infra.outputs.applied == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m airhead.triage.intake --repo "$GITHUB_REPOSITORY"
+
+  groom:
+    needs: intake
+    # `!cancelled()` because intake is skipped for the single-issue triggers, which would otherwise
+    # skip this job too. An unset or zero count compares as 0, so an empty matrix is never expanded.
+    if: >-
+      !cancelled() && (
+        needs.intake.outputs.count > 0 ||
+        (github.event_name == 'workflow_dispatch' && inputs.issue) ||
+        (github.event_name == 'issues' &&
+          github.event.label.name == 'needs-grooming' &&
+          !contains(github.event.issue.labels.*.name, 'groomed'))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # No `id-token: write` and no AWS credentials here. See the top of the file.
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        issue: ${{ fromJSON(needs.intake.outputs.created || format('["{0}"]', github.event.issue.number || inputs.issue)) }}
+    env:
+      # `git rebase --continue` opens an editor; there is nobody to close it.
+      GIT_EDITOR: "true"
+    steps:
+      - name: Check the issue number
+        # Everything below uses this step's output, never the raw value.
+        id: issue
+        env:
+          ISSUE: ${{ matrix.issue }}
+        run: |
+          if [[ ! "$ISSUE" =~ ^[1-9][0-9]{0,8}$ ]]; then
+            echo "::error::the issue must be a plain number"
+            exit 1
+          fi
+          echo "number=$ISSUE" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0 # the rolling branch is rebased on main
+          persist-credentials: false # the action gives git its own credentials
+
+      - name: Make a scratch directory for issue and PR bodies
+        run: |
+          mkdir .groom
+          echo '/.groom/' >> .git/info/exclude
+
+      - name: Groom
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          # Grants nothing: the owner already has write access. Setting it is what makes the action
+          # treat the run as one that reads untrusted text: secrets other than the GitHub token are
+          # scrubbed from the commands Claude runs, those commands get their own PID namespace, and
+          # the token stays out of .git/config.
+          allowed_non_write_users: ${{ github.repository_owner }}
+          prompt: |
+            Read `.github/prompts/feedback-groom.md` and follow it exactly.
+            The issue number is ${{ steps.issue.outputs.number }}.
+            The repository is ${{ github.repository }}.
+          # dontAsk makes the list strict: whatever no rule covers is denied. (The action's default,
+          # auto mode, would let a review approve calls outside the list.) Reading and searching
+          # the checkout needs no rule, so there is no bare `Read`, which would open the whole
+          # runner. git entries without a wildcard are exact commands, so they accept no other
+          # branch, refspec or flag. Editing and closing are limited to this one issue.
+          claude_args: >-
+            --model sonnet
+            --max-turns 80
+            --permission-mode dontAsk
+            --allowedTools "Read(./**),Edit(docs/ROADMAP.md),Edit(.groom/**),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh issue create:*),Bash(gh issue comment:*),Bash(gh issue edit ${{ steps.issue.outputs.number }}:*),Bash(gh issue close ${{ steps.issue.outputs.number }}:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(gh pr create:*),Bash(gh pr comment:*),Bash(git status),Bash(git diff),Bash(git diff origin/main),Bash(git log --oneline -20),Bash(git branch -r),Bash(git fetch --prune origin),Bash(git switch -C docs/roadmap-triage origin/main),Bash(git switch -C docs/roadmap-triage origin/docs/roadmap-triage),Bash(git rebase origin/main),Bash(git rebase --continue),Bash(git rebase --abort),Bash(git add docs/ROADMAP.md),Bash(git commit -m:*),Bash(git push --force-with-lease origin docs/roadmap-triage)"
+            --disallowedTools "WebFetch,WebSearch,Read(./.git/**),Bash(*/proc*),Bash(*.git/*),Bash(*agent:claude*)"
+
+      - name: Check that the roadmap PR touches only the roadmap
+        # The tool rules above match command text and are not a boundary; this checks the result.
+        if: ${{ !cancelled() && steps.issue.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files="$(gh pr list --repo "$GITHUB_REPOSITORY" --head docs/roadmap-triage --state open \
+                     --json files --jq '.[].files[].path')"
+          if grep -vx 'docs/ROADMAP.md' <<<"$files" | grep -q .; then
+            echo "::error::the docs/roadmap-triage PR changes files other than docs/ROADMAP.md; do not merge it"
+            exit 1
+          fi
