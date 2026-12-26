@@ -27,11 +27,11 @@ Ready to build: no open decisions, no infra.
 
 ## Next
 
-Wanted, but each needs a decision or a measurement first.
+Wanted, but each needs a contract or a measurement first.
 
 | Item | Issue | Size | Waiting on |
 |---|---|---|---|
-| Phone: tap an event to edit or delete it | [#46](https://github.com/kyleswiger/airhead-calendar/issues/46) | M | Three owner decisions on the issue (kiosk too?, repeating events, tier/visibility in the sheet), then a short contract note. The API routes already exist. |
+| Tap an event to edit or delete it, on the phone and the kitchen screen | [#46](https://github.com/kyleswiger/airhead-calendar/issues/46) | L | A contract note first (`docs/EVENT-EDIT-CONTRACT.md`). Decided 2026-12-25: both shells, "this event" and "all events" for repeating events, every field in the sheet with a "More" section. Whole-series edits already have API routes; single-occurrence edits need API and agent-tool work. |
 | Agent turn latency: first turn about 14 s against a target under 8 s | [#9](https://github.com/kyleswiger/airhead-calendar/issues/9) | M | A fresh measurement after the `agent_effort = low` default (#23). If still over target: streaming or an async turn. |
 
 ## Later
@@ -65,14 +65,12 @@ that listed them; groom before picking one up.
 
 Nothing below can move without the owner.
 
-1. #46: kiosk too or phone only; repeating events as a whole series or also single occurrences;
-   tier and visibility in the edit sheet or left to the agent.
-2. Voice for the family household on the phone. It is demo-only today
+1. Voice for the family household on the phone. It is demo-only today
    (`frontend/src/phone/voicePolicy.ts`); turning it on sends the household's audio to the
    browser vendor's speech service.
-3. The two known kiosk overflows (busy band, chat composer). Fixing them changes kitchen-screen
+2. The two known kiosk overflows (busy band, chat composer). Fixing them changes kitchen-screen
    pixels.
-4. M3: which Google path (R1).
+3. M3: which Google path (R1).
 
 ## Shipped
 
