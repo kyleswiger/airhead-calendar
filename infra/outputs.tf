@@ -79,3 +79,8 @@ output "import_bucket" {
   description = "Short-lived upload bucket for calendar imports. Objects expire after one day."
   value       = aws_s3_bucket.imports.bucket
 }
+
+output "triage_function_name" {
+  description = "Name of the feedback triage Lambda (invoked by the feedback topic and a daily schedule)."
+  value       = aws_lambda_function.triage.function_name
+}
