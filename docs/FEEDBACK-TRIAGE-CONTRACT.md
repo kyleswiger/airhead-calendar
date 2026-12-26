@@ -98,8 +98,11 @@ Per sweep: `list_untriaged(AIRHEAD_FAMILY_HOUSEHOLD_ID, limit=25)`, then for eac
 2. Scrub (`airhead.triage.scrub`, deterministic, no model). It fails closed: anything it is
    unsure about is a rejection, and a rejected note is `held` for the maintainer. On `title`
    and `summary`:
-   - Only printable ASCII is accepted. Anything else is a rejection (so look-alike letters,
-     combining marks and invisible characters cannot carry a name through).
+   - Common typographic characters are first mapped to ASCII from a fixed table (curly quotes,
+     dashes, the ellipsis, special spaces, bullets). After that only printable ASCII is
+     accepted and anything else is a rejection, so look-alike letters, combining marks and
+     invisible characters cannot carry a name through.
+   - Digits and copied words are counted across the title and summary together.
    - Roster display names, and each word of one, are compared case-insensitively: a name of
      two or more letters is rejected as a word on its own or with `s`, `es`, `'s` or digits
      after it; a name of five or more letters is rejected anywhere, including inside another
