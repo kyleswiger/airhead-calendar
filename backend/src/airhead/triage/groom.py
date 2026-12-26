@@ -35,6 +35,7 @@ PR_TITLE = "docs: roadmap update from feedback"
 SECOND = "SECOND_ISSUE"
 
 MAX_CHARS = 20_000
+MAX_ROADMAP_LINES = 12
 MAX_TITLE = 200
 MAX_SOURCE = 300
 MAX_KNOWN_BODY = 600
@@ -52,11 +53,20 @@ _KEYS = frozenset(
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _MARKER = re.compile(r"<!-- feedback-id: [A-Za-z0-9_-]{1,64} -->")  # as intake writes it
 _SOURCE = re.compile(r"^\*\*Source:\*\*.*$", re.MULTILINE)
-# GitHub decodes entities before it looks for mentions, so these are an "@" too.
-_AT = re.compile(r"@|&(?:commat|#0*64|#x0*40);?", re.IGNORECASE)
+# GitHub decodes entities before it looks for mentions, so this is an "@" too. The numbered
+# ones are refused altogether.
+_AT = re.compile(r"@|&commat;?", re.IGNORECASE)
+_SECOND = re.compile(rf"(?<![A-Za-z0-9_]){SECOND}(?![A-Za-z0-9_])")
 _CREDENTIAL = re.compile(
     r"gh[oprsu]_[A-Za-z0-9]|github_pat_|(?:AKIA|ASIA)[A-Z0-9]{4}|sk-ant-|-----BEGIN"
 )
+
+# The kinds of line that may be added to the roadmap, and what none of them may contain.
+_ROW = re.compile(r"\|.*\|")
+_ITEM = re.compile(r"(?:[-*+]|[0-9]{1,3}[.)]) +\S.*")
+_CONTINUATION = re.compile(r" {2,}\S.*")
+_MARKUP = re.compile(r"[<>]|```|~~~")
+_HEADING = re.compile(r"(?:\s|[-*+]\s|[0-9]{1,3}[.)]\s)*#{1,6}(?:\s|\Z)|\s*(?:=+|-+)\s*\Z")
 
 # The model's rules keep it out of `.git`; this keeps a hook or a monitor planted there from
 # running with the token in reach anyway.
@@ -145,9 +155,13 @@ def prepare(repo: str, issue: int, work: Path, *, gh: Runner, git: Runner) -> st
         ],
     )
 
-    # The checkout step has just fetched every branch.
+    # The checkout step has just fetched every branch. Without an open pull request the branch is
+    # a leftover: its rows were turned down, or its pull request was never opened.
     remote = f"refs/remotes/origin/{BRANCH}"
-    if git(["for-each-ref", "--format=%(refname)", remote]).strip():
+    exists = bool(git(["for-each-ref", "--format=%(refname)", remote]).strip())
+    continues = exists and _open_pr(repo, gh) is not None
+    _write_json(work / "in" / "state.json", {"stale_branch": exists and not continues})
+    if continues:
         git(["switch", "--no-track", "-C", BRANCH, remote])
         try:
             git([*_IDENTITY, "merge", "--no-edit", "refs/remotes/origin/main"])
@@ -191,7 +205,7 @@ def read_result(work: Path, issue: int) -> Result:
     out = work / "out"
     try:
         raw = json.loads(_read(out, "result.json"))
-    except (json.JSONDecodeError, RecursionError):
+    except (ValueError, RecursionError):  # not only syntax: a number can be too long to read
         raise Refused("result.json is not JSON") from None
     if not isinstance(raw, dict) or "action" not in raw or not raw.keys() <= _KEYS:
         raise Refused("result.json has the wrong keys")
@@ -280,10 +294,10 @@ def _read(out: Path, name: object) -> str:
         if found.st_size > 4 * MAX_CHARS:
             raise Refused(f"a named file is longer than {MAX_CHARS} characters")
         text = full.read_bytes().decode("utf-8")
-    except OSError:
-        raise Refused("a named file cannot be read") from None
     except UnicodeDecodeError:
         raise Refused("a named file is not UTF-8") from None
+    except (OSError, ValueError):  # ValueError: a name that cannot be a file name
+        raise Refused("a named file cannot be read") from None
     if len(text) > MAX_CHARS:
         raise Refused(f"a named file is longer than {MAX_CHARS} characters")
     return text
@@ -300,6 +314,9 @@ def clean(text: str, field: str) -> str:
         cleaned = shorter
     # A comment is invisible on GitHub, and could also pass for a feedback marker.
     cleaned = cleaned.replace("<!--", "&lt;!--")
+    # "&#64;" is an "@", and "&#" in front of a number we fill in later could become one.
+    if "&#" in text or "&#" in cleaned:
+        raise Refused(f"{field} contains a numbered character reference")
     # Last, on what would be published: removing characters can put a credential together.
     if _CREDENTIAL.search(cleaned):
         raise Refused(f"{field} contains something shaped like a credential")
@@ -313,11 +330,15 @@ def _check_branch(git: Runner) -> None:
     """The rolling branch is checked out, and commits nothing but the roadmap over main."""
     if git(["symbolic-ref", "--short", "HEAD"]).strip() != BRANCH:
         raise Refused(f"{BRANCH} is not checked out")
-    changed = git(
-        ["diff", "--no-ext-diff", "--name-only", "-z", "refs/remotes/origin/main", "HEAD"]
-    )
-    if set(changed.split("\0")) - {"", ROADMAP}:
+    if _ahead(git) - {ROADMAP}:
         raise Refused(f"{BRANCH} changes files other than {ROADMAP}")
+
+
+def _ahead(git: Runner) -> set[str]:
+    """The files in which the branch differs from main."""
+    main = "refs/remotes/origin/main"
+    changed = git(["diff", "--no-ext-diff", "--name-only", "-z", main, "HEAD"])
+    return set(changed.split("\0")) - {""}
 
 
 def read_roadmap(root: Path, work: Path, git: Runner) -> str | None:
@@ -345,24 +366,53 @@ def read_roadmap(root: Path, work: Path, git: Runner) -> str | None:
 
 
 def check_roadmap(before: str, after: str) -> str:
-    """`after` with its added lines cleaned, if every line of `before` is still there in order."""
-    kept = [x for x in before.split("\n") if x.strip() and not x.startswith("Last groomed:")]
+    """`after` with its added lines cleaned, or `Refused`.
+
+    Every line of `before` must still be there, in order. What is added must be a table row or
+    a list item, in a place where it does not change how the lines around it are rendered.
+    """
+    kept = before.split("\n")
     lines: list[str] = []
-    added = matched = 0
+    added: list[int] = []
     for line in after.split("\n"):
-        if matched < len(kept) and line == kept[matched]:
-            matched += 1
-        elif line.strip():
-            line = clean(line, ROADMAP)
-            added += len(line)
-        else:
-            line = ""
-        lines.append(line)
-    if matched < len(kept):
+        position = len(lines) - len(added)
+        if position < len(kept) and line == kept[position]:
+            lines.append(line)
+            continue
+        if _MARKUP.search(line):
+            raise Refused(f"{ROADMAP}: an added line contains HTML or a code fence")
+        added.append(len(lines))
+        lines.append(clean(line, ROADMAP))
+    if len(lines) - len(added) < len(kept):
         raise Refused(f"{ROADMAP}: an existing line was removed, changed or moved")
-    if added > MAX_CHARS:
+    if len(added) > MAX_ROADMAP_LINES:
+        raise Refused(f"{ROADMAP}: more than {MAX_ROADMAP_LINES} lines were added")
+    if sum(len(lines[i]) for i in added) > MAX_CHARS:
         raise Refused(f"{ROADMAP} grew by more than {MAX_CHARS} characters")
+    for i in added:
+        _check_added_line(lines, i, added)
     return "\n".join(lines)
+
+
+def _check_added_line(lines: list[str], i: int, added: list[int]) -> None:
+    line = lines[i]
+    above = lines[i - 1] if i else ""
+    below = lines[i + 1] if i + 1 < len(lines) else ""
+    if _MARKUP.search(line) or _HEADING.match(line):  # again: `clean` removes characters
+        raise Refused(f"{ROADMAP}: an added line contains a heading or a code fence")
+    if _ROW.fullmatch(line):
+        # Below a header and its separator, which are the first two lines of any table.
+        if i < 2 or not (above.startswith("|") and lines[i - 2].startswith("|")):
+            raise Refused(f"{ROADMAP}: a row was added outside the body of a table")
+        return
+    item, more = _ITEM.fullmatch(line), _CONTINUATION.fullmatch(line)
+    if not item and not more:
+        raise Refused(f"{ROADMAP}: an added line is not a table row or a list item")
+    in_list = _ITEM.fullmatch(above) or _CONTINUATION.fullmatch(above)
+    if not in_list and (more or above):
+        raise Refused(f"{ROADMAP}: a list line was added outside a list")
+    if below and not _ITEM.fullmatch(below) and i + 1 not in added:
+        raise Refused(f"{ROADMAP}: a list line was added in the middle of something else")
 
 
 # --- apply: the changes ----------------------------------------------------------------------
@@ -374,24 +424,20 @@ def apply(repo: str, issue: int, work: Path, *, root: Path, gh: Runner, git: Run
     original = _view(repo, issue, "body,labels,state,url", gh)
     if reason := _nothing_to_do(original):
         return f"nothing to do: {reason}"
-
-    result = read_result(work, issue)
-    roadmap = read_roadmap(root, work, git)
-    if result.action == "unsure" and roadmap is not None:
-        raise Refused(f"unsure must leave {ROADMAP} alone")
-    texts = (result.body, result.comment, roadmap, result.title)
-    if result.second is None and any(SECOND in (text or "") for text in texts):
-        raise Refused(f"{SECOND} is used, but there is no second issue")
-    if result.second and SECOND in "".join(result.second):
-        raise Refused(f"the second issue cannot use {SECOND}")
-    if result.duplicate_of is not None:
-        other = _view(repo, result.duplicate_of, "labels,state", gh)
-        if other["state"] != "OPEN" or "groomed" not in _labels(other):
-            raise Refused("duplicate_of is no longer an open, groomed issue")
+    try:
+        result, roadmap, stale = _check(repo, issue, work, root=root, gh=gh, git=git)
+    except (Refused, GhError, GitError):
+        raise
+    except Exception as exc:
+        # Whatever else the files can provoke is a refusal too. Its message could quote them.
+        raise Refused(f"unexpected {type(exc).__name__}") from None
 
     if result.action == "unsure":
         _comment(repo, issue, result.comment, gh)
         return "unsure: left a comment"
+    pr = _open_pr(repo, gh)
+    if stale and pr is not None:
+        raise Refused("a roadmap pull request was opened in the meantime; groom again")
 
     # From here on GitHub changes. The issue's own labels come last, so that a failure on the
     # way leaves `needs-grooming` on and the job red instead of a half-done "groomed".
@@ -405,12 +451,19 @@ def apply(repo: str, issue: int, work: Path, *, root: Path, gh: Runner, git: Run
         second = _created(gh([*args, *_each("--label", labels)]))
 
     def final(text: str) -> str:
-        return text.replace(SECOND, str(second)) if second else text
+        return _SECOND.sub(str(second), text) if second else text
 
+    issues = " and ".join(f"#{n}" for n in (issue, second) if n)
     if roadmap is None:
         print(f"::notice::the model did not change {ROADMAP}")
     else:
-        _publish_roadmap(repo, issue, second, final(roadmap), root=root, gh=gh, git=git)
+        (root / ROADMAP).write_bytes(final(roadmap).encode())
+        _push_roadmap(repo, issues, stale=stale, git=git)
+    # Not only after a push: rows on the branch without a pull request would never be seen.
+    if pr is None and _ahead(git):
+        _open_roadmap_pr(repo, issues, gh)
+    elif pr is not None and roadmap is not None:
+        gh(["pr", "comment", str(pr), "--repo", repo, "--body", f"Added {issues}."])
 
     comment = final(result.comment or "")
     if result.duplicate_of is not None:
@@ -434,28 +487,51 @@ def apply(repo: str, issue: int, work: Path, *, root: Path, gh: Runner, git: Run
     return result.action
 
 
-def _publish_roadmap(
-    repo: str, issue: int, second: int | None, text: str, *, root: Path, gh: Runner, git: Runner
-) -> None:
-    (root / ROADMAP).write_bytes(text.encode())
-    issues = " and ".join(f"#{n}" for n in (issue, second) if n)
+def _check(
+    repo: str, issue: int, work: Path, *, root: Path, gh: Runner, git: Runner
+) -> tuple[Result, str | None, bool]:
+    """The result, the new roadmap, and whether a stale branch is in the way."""
+    result = read_result(work, issue)
+    roadmap = read_roadmap(root, work, git)
+    stale = json.loads((work / "in" / "state.json").read_text(encoding="utf-8"))["stale_branch"]
+    if result.action == "unsure" and roadmap is not None:
+        raise Refused(f"unsure must leave {ROADMAP} alone")
+    texts = (result.body, result.comment, roadmap, result.title)
+    if result.second is None and any(_SECOND.search(text or "") for text in texts):
+        raise Refused(f"{SECOND} is used, but there is no second issue")
+    if result.second and any(_SECOND.search(text) for text in result.second):
+        raise Refused(f"the second issue cannot use {SECOND}")
+    if result.duplicate_of is not None:
+        other = _view(repo, result.duplicate_of, "labels,state", gh)
+        if other["state"] != "OPEN" or "groomed" not in _labels(other):
+            raise Refused("duplicate_of is no longer an open, groomed issue")
+    return result, roadmap, stale is True
+
+
+def _push_roadmap(repo: str, issues: str, *, stale: bool, git: Runner) -> None:
     git(["add", "--", ROADMAP])
     git([*_IDENTITY, "commit", "-m", f"docs: roadmap update for {issues}", "--", ROADMAP])
     # The address comes from --repo, not from the checkout's config. Never forced.
-    git([*_CREDENTIALS, "push", f"https://github.com/{repo}.git", f"HEAD:refs/heads/{BRANCH}"])
+    url, ref = f"https://github.com/{repo}.git", f"refs/heads/{BRANCH}"
+    if stale and git([*_CREDENTIALS, "ls-remote", "--heads", url, ref]).strip():
+        git([*_CREDENTIALS, "push", url, "--delete", ref])
+    git([*_CREDENTIALS, "push", url, f"HEAD:{ref}"])
 
+
+def _open_pr(repo: str, gh: Runner) -> int | None:
     listed = gh(
         ["pr", "list", "--repo", repo, "--head", BRANCH, "--base", "main", "--state", "open"]
         + ["--json", "number,isCrossRepository"]
     )
     # --head also matches a branch of that name in anybody's fork.
     ours = [pr["number"] for pr in json.loads(listed) if not pr["isCrossRepository"]]
-    if ours:
-        gh(["pr", "comment", str(ours[0]), "--repo", repo, "--body", f"Added {issues}."])
-        return
+    return ours[0] if ours else None
+
+
+def _open_roadmap_pr(repo: str, issues: str, gh: Runner) -> None:
     body = (
-        f"Adds {issues} to `{ROADMAP}`. Later issues are added to this pull request while it"
-        " is open; each one leaves a comment.\n\n"
+        f"Adds groomed feedback to `{ROADMAP}`, starting with {issues}. Later issues are added"
+        " while this pull request is open; each one leaves a comment.\n\n"
         "Checks do not start by themselves here (docs/FEEDBACK-TRIAGE-CONTRACT.md § Workflow)."
         " Close and reopen this pull request when you are ready to merge it."
     )

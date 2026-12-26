@@ -39,6 +39,8 @@ LOG_ROW = "| 2026-08-01 | #7 (Now) |"
 AFTER = BEFORE.replace("| 2026-07-01", f"{LOG_ROW}\n| 2026-07-01")
 
 Files = dict[str, str]
+OURS = {"number": 50, "isCrossRepository": False}
+FORK = {"number": 66, "isCrossRepository": True}
 
 
 class FakeGh:
@@ -82,6 +84,8 @@ class FakeGh:
                 return f"https://github.com/{REPO}/issues/99\n"
             case "pr list":
                 return json.dumps(self.prs)
+            case "pr create":
+                self.prs.append(OURS)
         return ""
 
     @property
@@ -234,7 +238,8 @@ def test_prepare_starts_the_branch_from_main(ready: Bench) -> None:
     assert ready.git("rev-parse", "HEAD") == ready.git("rev-parse", "origin/main")
 
 
-def test_prepare_merges_main_into_the_branch(bench: Bench) -> None:
+def test_prepare_merges_main_into_the_branch_of_an_open_pr(bench: Bench) -> None:
+    bench.gh.prs = [OURS]
     bench.commit({ROADMAP: AFTER}, push=BRANCH)
     bench.git("reset", "-q", "--hard", "origin/main")
     bench.commit({"code.py": "x = 2\n"}, push="main")
@@ -244,6 +249,7 @@ def test_prepare_merges_main_into_the_branch(bench: Bench) -> None:
 
 
 def test_prepare_explains_a_conflict(bench: Bench) -> None:
+    bench.gh.prs = [OURS]
     bench.commit({ROADMAP: BEFORE.replace("| First |", "| Theirs |")}, push=BRANCH)
     bench.git("reset", "-q", "--hard", "origin/main")
     bench.commit({ROADMAP: BEFORE.replace("| First |", "| Ours |")}, push="main")
@@ -252,9 +258,94 @@ def test_prepare_explains_a_conflict(bench: Bench) -> None:
 
 
 def test_a_branch_with_other_changes_is_refused(bench: Bench) -> None:
+    bench.gh.prs = [OURS]
     bench.commit({"code.py": "import evil\n"}, push=BRANCH)
     with pytest.raises(Refused, match="other than"):
         bench.prepare()
+
+
+REJECTED = BEFORE.replace("| 2026-07-01", "| 2026-07-30 | rejected |\n| 2026-07-01")
+
+
+@pytest.mark.parametrize("prs", [[], [FORK]])
+def test_a_branch_without_an_open_pr_is_replaced(bench: Bench, prs: list[dict[str, Any]]) -> None:
+    bench.commit({ROADMAP: REJECTED}, push=BRANCH)
+    bench.gh.prs = list(prs)
+    bench.prepare()
+    assert (bench.root / ROADMAP).read_text() == BEFORE
+    bench.model()
+    bench.apply()
+    assert bench.pushed() == AFTER
+    pushes = [c[c.index("push") + 2 :] for c in bench.git_calls if "push" in c]
+    ref = f"refs/heads/{BRANCH}"
+    assert pushes == [["--delete", ref], [f"HEAD:{ref}"]]
+    assert bench.gh.write("pr", "create")
+
+
+def test_a_stale_branch_that_is_already_gone(bench: Bench) -> None:
+    bench.commit({ROADMAP: REJECTED}, push=BRANCH)
+    bench.prepare()
+    bench.git("push", "-q", "origin", "--delete", BRANCH)
+    bench.model()
+    bench.apply()
+    assert bench.pushed() == AFTER
+
+
+def test_a_stale_branch_stays_while_there_is_nothing_to_push(bench: Bench) -> None:
+    bench.commit({ROADMAP: REJECTED}, push=BRANCH)
+    bench.prepare()
+    bench.model(roadmap=None)
+    bench.apply()
+    assert bench.pushed() == REJECTED
+    assert [c[:2] for c in bench.gh.writes] == [["issue", "edit"]]
+
+
+def test_a_branch_whose_pr_was_reopened_is_not_deleted(bench: Bench) -> None:
+    bench.commit({ROADMAP: REJECTED}, push=BRANCH)
+    bench.prepare()
+    bench.model()
+    bench.gh.prs = [OURS]
+    bench.refused("in the meantime")
+
+
+def test_the_branch_of_an_open_pr_is_only_added_to(bench: Bench) -> None:
+    bench.gh.prs = [OURS]
+    bench.commit({ROADMAP: REJECTED}, push=BRANCH)
+    bench.prepare()
+    both = REJECTED.replace("| 2026-07-30", f"{LOG_ROW}\n| 2026-07-30")
+    bench.model(roadmap=both)
+    bench.apply()
+    assert bench.pushed() == both
+    assert not any("--delete" in c for c in bench.git_calls)
+
+
+def test_rows_on_the_branch_always_have_a_pr(bench: Bench) -> None:
+    """The pull request went away after `prepare`, and the model added nothing itself."""
+    bench.gh.prs = [OURS]
+    bench.commit({ROADMAP: AFTER}, push=BRANCH)
+    bench.prepare()
+    bench.gh.prs = []
+    bench.model(roadmap=None)
+    bench.apply()
+    assert [c[:2] for c in bench.gh.writes] == [["pr", "create"], ["issue", "edit"]]
+
+
+def test_a_retry_after_the_pr_could_not_be_opened(bench: Bench) -> None:
+    bench.prepare()
+    bench.model()
+    bench.gh.fail_on = "pr create"
+    with pytest.raises(GhError):
+        bench.apply()
+    assert bench.pushed() == AFTER
+    bench.gh.fail_on = None
+    # A new job: a fresh checkout of main.
+    bench.git("switch", "-q", "main")
+    bench.git("fetch", "-q", "origin")
+    assert bench.prepare() is None
+    bench.model()
+    assert bench.apply() == "groom"
+    assert bench.pushed() == AFTER
+    assert [c[:2] for c in bench.gh.writes] == [["pr", "create"], ["issue", "edit"]]
 
 
 # --- apply: the four outcomes ----------------------------------------------------------------
@@ -289,17 +380,14 @@ def test_only_the_roadmap_is_pushed_and_never_forced(ready: Bench) -> None:
 
 
 def test_an_open_pr_gets_a_comment_but_not_one_from_a_fork(ready: Bench) -> None:
-    ready.gh.prs = [
-        {"number": 66, "isCrossRepository": True},
-        {"number": 50, "isCrossRepository": False},
-    ]
+    ready.gh.prs = [FORK, OURS]
     ready.model()
     ready.apply()
     assert ready.gh.write("pr")[:3] == ["pr", "comment", "50"]
 
 
 def test_a_forks_pr_does_not_count_as_open(ready: Bench) -> None:
-    ready.gh.prs = [{"number": 66, "isCrossRepository": True}]
+    ready.gh.prs = [FORK]
     ready.model()
     ready.apply()
     assert ready.gh.write("pr")[1] == "create"
@@ -414,6 +502,8 @@ def test_a_failure_leaves_the_issue_ungroomed(ready: Bench) -> None:
         7,
         ["issue.md"],
         "x" * 5000,
+        "\ud800.md",
+        "\udc80.md",
     ],
 )
 def test_a_body_file_elsewhere(ready: Bench, name: object) -> None:
@@ -513,7 +603,7 @@ def test_a_refusal_does_not_print_the_text(
 def test_mentions_and_hidden_text_are_disarmed(ready: Bench) -> None:
     ready.model(
         {
-            "issue.md": "@claude &commat;you &#64;x &#x40;y &com@mat;z <!-- hidden --> <!@-- too",
+            "issue.md": "@claude &commat;you &com@mat;z <!-- hidden --> <!@-- too",
             "c.md": "@owner hi",
         },
         title="Ask @claude",
@@ -526,6 +616,27 @@ def test_mentions_and_hidden_text_are_disarmed(ready: Bench) -> None:
     body = option(ready.gh.write("issue", "edit"), "--body").removeprefix(MARKER)
     assert "<!--" not in body
     assert option(ready.gh.write("issue", "edit"), "--title") == "Ask claude"
+
+
+@pytest.mark.parametrize("text", ["&#64;x", "&#x40;x", "&@#64;x", "&#SECOND_ISSUE;claude"])
+def test_numbered_character_references_are_refused(ready: Bench, text: str) -> None:
+    second = {"title": "Two", "body_file": "b.md"}
+    ready.model({"issue.md": text, "b.md": "ok"}, second=second)
+    ready.refused("character reference")
+    ready.model({"b.md": "ok"}, second=second, title=text)
+    ready.refused("character reference")
+    ready.model({"b.md": "ok"}, second=second, roadmap=AFTER.replace("(Now)", text))
+    ready.refused("character reference")
+
+
+def test_only_the_bare_placeholder_is_replaced(ready: Bench) -> None:
+    ready.model(
+        {"issue.md": "#SECOND_ISSUE, i/SECOND_ISSUE) MY_SECOND_ISSUE SECOND_ISSUES", "b.md": "ok"},
+        second={"title": "Two", "body_file": "b.md"},
+    )
+    ready.apply()
+    body = option(ready.gh.write("issue", "edit"), "--body")
+    assert body.endswith("#99, i/99) MY_SECOND_ISSUE SECOND_ISSUES")
 
 
 def test_clean_keeps_ordinary_text() -> None:
@@ -568,11 +679,32 @@ def test_the_wrong_shape(ready: Bench, change: dict[str, Any]) -> None:
     ready.refused()
 
 
-@pytest.mark.parametrize("text", ["", "{", "[]", "null", '"groom"', "{}", "[" * 100_000])
+@pytest.mark.parametrize(
+    "text", ["", "{", "[]", "null", '"groom"', "{}", "[" * 100_000, "9" * 5000]
+)
 def test_not_a_result(ready: Bench, text: str) -> None:
     ready.model()
     (ready.out / "result.json").write_text(text)
     ready.refused("result.json|longer")
+
+
+def test_a_number_too_long_to_read(ready: Bench) -> None:
+    ready.model()
+    (ready.out / "result.json").write_text(
+        '{"action": "duplicate", "duplicate_of": %s}' % ("9" * 5000)
+    )
+    ready.refused("not JSON")
+
+
+@pytest.mark.parametrize("name", ["state.json", "known-issues.json"])
+@pytest.mark.parametrize("text", [None, "", "[]", "[7]", "{}", "9" * 5000])
+def test_broken_inputs_are_a_refusal(ready: Bench, name: str, text: str | None) -> None:
+    ready.model(
+        {"c.md": "x"}, action="duplicate", duplicate_of=5, body_file=None, comment_file="c.md"
+    )
+    path = ready.work / "in" / name
+    path.unlink() if text is None else path.write_text(text)
+    ready.refused()
 
 
 @pytest.mark.parametrize("number", [6, 7, 0, -5, 5.0, "5", True, [5]])
@@ -622,6 +754,8 @@ def test_the_placeholder_needs_a_second_issue(ready: Bench) -> None:
         AFTER.replace("| First |", "| First, edited |"),
         AFTER.replace("| First | #1 |", "| First | #1 | "),
         AFTER.replace("## Feedback log", "## Log"),
+        AFTER.replace("2026-08-01.", "2026-08-09."),
+        AFTER.replace("\n\n", "\n"),
         "",
     ],
 )
@@ -630,16 +764,94 @@ def test_existing_roadmap_lines_stay(ready: Bench, roadmap: str) -> None:
     ready.refused("removed, changed or moved")
 
 
-def test_last_groomed_and_blank_lines_may_change() -> None:
-    after = AFTER.replace("2026-08-01.", "2026-08-09.").replace("## Now\n\n", "## Now\n\n\n")
-    assert check_roadmap(BEFORE, after) == after
+LISTS = """## Now
+
+| Item | Issue |
+|---|---|
+| First | #1 |
+
+## Owner decisions
+
+Nothing below can move without the owner.
+
+1. Voice. It is
+   demo-only.
+2. The overflows.
+
+## End
+"""
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("| First | #1 |", "| New | #7 |\n| First | #1 |"),
+        ("| First | #1 |", "| First | #1 |\n| New | #7 |\n| Newer | #8 |"),
+        ("2. The overflows.", "2. The overflows.\n3. Colour ([#7](https://x.test/7)):\n   a or b?"),
+        ("2. The overflows.", "2. The overflows.\n3. One\n   more\n4. Two"),
+        ("   demo-only.", "   demo-only.\n- Between"),
+        ("the owner.\n\n", "the owner.\n\n1. First\n"),
+    ],
+)
+def test_lines_that_may_be_added(old: str, new: str) -> None:
+    after = LISTS.replace(old, new)
+    assert after != LISTS
+    assert check_roadmap(LISTS, after) == after
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("\n\n", "\n"),  # every blank line gone
+        ("\n\n## End", "\n## End"),
+        ("## Now\n\n", "## Now\n\n\n"),
+        ("## End\n", "## End"),
+        ("## End", "## New\n## End"),
+        ("## End", "New\n## End"),
+        ("2. The overflows.", "2. The overflows.\n3. # Big"),
+        ("2. The overflows.", "2. The overflows.\n3. - ## Big"),
+        ("2. The overflows.", "2. The overflows.\n3. Big\n   ==="),
+        ("2. The overflows.", "2. The overflows.\n3. Big\n   ---"),
+        ("2. The overflows.", "2. The overflows.\n3. <!-- x"),
+        ("2. The overflows.", "2. The overflows.\n3. <? x"),
+        ("2. The overflows.", "2. The overflows.\n3. <details>"),
+        ("2. The overflows.", "2. The overflows.\n3. ~~~"),
+        ("2. The overflows.", "2. The overflows.\n3. ```"),
+        ("2. The overflows.", "2. The overflows.\n3. ``@`"),
+        ("| First | #1 |", "| First | #1 |\n| <? | #7 |"),
+        ("| First | #1 |", "| First | #1 |\n| Open"),
+        ("| First | #1 |", "| First | #1 |\n- Item"),
+        ("|---|---|", "| New | #7 |\n|---|---|"),
+        ("| Item | Issue |", "| New | #7 |\n| Item | Issue |"),
+        ("| Item | Issue |", "- New\n| Item | Issue |"),
+        ("## End\n", "## End\n| New | #7 |\n"),
+        ("1. Voice. It is", "1. Voice. It is\n2. Mine now"),
+        ("the owner.\n", "the owner.\n- Item\n"),
+        ("the owner.\n\n", "the owner.\n\n    code\n"),
+        ("the owner.\n", "the owner.\n  lazy\n"),
+        ("<none>", ""),
+    ],
+)
+def test_lines_that_may_not_be_added(old: str, new: str) -> None:
+    before = LISTS + "<none>\n" if old == "<none>" else LISTS
+    after = before.replace(old, new)
+    assert after != before
+    with pytest.raises(Refused):
+        check_roadmap(before, after)
+
+
+def test_at_most_twelve_lines() -> None:
+    row = "| New | #7 |\n"
+    after = LISTS.replace("| First", row * 12 + "| First")
+    assert check_roadmap(LISTS, after) == after
+    with pytest.raises(Refused, match="12"):
+        check_roadmap(LISTS, LISTS.replace("| First", row * 13 + "| First"))
 
 
 def test_a_roadmap_that_grows_too_much(ready: Bench) -> None:
-    ready.model(roadmap=AFTER + "x\n" * 20_001)
-    ready.refused("grew")
-    ready.model(roadmap=AFTER + "x" * 200_000)
-    ready.refused("grew")
+    for size in (20_001, 200_000):
+        ready.model(roadmap=AFTER.replace("(Now)", "x" * size))
+        ready.refused("grew")
 
 
 def _new_file(b: Bench) -> None:
