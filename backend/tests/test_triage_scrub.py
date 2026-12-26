@@ -126,8 +126,7 @@ def test_a_long_name_is_not_found_across_words() -> None:
         "\u00ad",
         "\u0301",
         "\uff41",  # full-width a
-        "\u2019",
-        "\u2014",
+        "\u2032",  # a prime, which is not in the table
         "\u00e9",
         "\u0085",
         "\N{PARTY POPPER}",
@@ -137,6 +136,37 @@ def test_a_long_name_is_not_found_across_words() -> None:
 def test_only_ascii_is_accepted(character: str) -> None:
     assert reason(summary=f"S{character}m wants larger icons.") == "not_ascii"
     assert reason(title=f"Larger icons{character}") == "not_ascii"
+
+
+def test_typography_becomes_ascii() -> None:
+    done = scrub(
+        "Icons \u2013 \u201ctoo small\u201d",
+        "A family member\u2019s view\u00a0is cramped\u2014it\u2009needs\u202froom\u2026 "
+        "\u2022 icons \u00b7 text \u2212 \u2018both\u2019",
+        note=NOTE,
+        names=ROSTER,
+    )
+    assert done.title == 'Icons - "too small"'
+    assert done.summary == (
+        "A family member's view is cramped-it needs room... - icons - text - 'both'"
+    )
+    assert (done.title + done.summary).isascii()
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Sam\u2019s icons are too small.", "name"),
+        ("S\u2014a\u00b7m wants larger icons.", "name"),
+        ("Call 555\u20131234", "digits"),
+        ("See example\u2026com", "url"),
+        ("Clouds\u2014on the\u00a0weather strip", "copied"),
+        ("S\u0430m\u2019s icons are too small.", "not_ascii"),  # Cyrillic a
+        ("x" * (MAX_SUMMARY - 2) + "\u2026", "too_long"),
+    ],
+)
+def test_typography_hides_nothing(text: str, expected: str) -> None:
+    assert reason(summary=text) == expected
 
 
 @pytest.mark.parametrize(

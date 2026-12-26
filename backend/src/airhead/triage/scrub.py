@@ -35,6 +35,18 @@ COPIED_WORDS = 5
 MAX_DIGITS = 6
 
 _REMOVED = str.maketrans("", "", "<>[]`@#")
+# What a model writes when it means the ASCII character. Punctuation and spaces only, and
+# only these: mapping letters would turn a look-alike into the name it imitates.
+_TYPOGRAPHY = str.maketrans(
+    {
+        **dict.fromkeys("\u2018\u2019\u201a\u201b", "'"),
+        **dict.fromkeys("\u201c\u201d\u201e\u201f", '"'),
+        **dict.fromkeys("\u2013\u2014\u2212", "-"),  # en dash, em dash, minus
+        **dict.fromkeys("\u2022\u00b7", "-"),  # bullet, middle dot
+        **dict.fromkeys("\u00a0\u202f\u2009", " "),  # no-break, narrow no-break, thin
+        "\u2026": "...",
+    }
+)
 _LINE_BREAKS = str.maketrans(dict.fromkeys("\t\n\v\f\r", " "))
 # What people type as an apostrophe. Some of these are letters to Unicode.
 _APOSTROPHES = dict.fromkeys(
@@ -91,6 +103,7 @@ class Scrubbed:
 
 def scrub(title: str, summary: str, *, note: str, names: Iterable[str]) -> Scrubbed:
     """The publishable title and summary, or `ScrubRejected`."""
+    title, summary = title.translate(_TYPOGRAPHY), summary.translate(_TYPOGRAPHY)
     done = Scrubbed(title=_clean(title, MAX_TITLE), summary=_clean(summary, MAX_SUMMARY))
     roster = [pattern for name in names for pattern in _name_patterns(name)]
     copied = _copies(note)
