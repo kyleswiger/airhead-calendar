@@ -192,7 +192,14 @@ labeled` when the label is `needs-grooming` (so a hand-written issue can be groo
   `GITHUB_TOKEN` explicitly. The cost: a pull request opened with that token does not start
   `pull_request` workflows, so the roadmap PR's required checks run only after someone closes
   and reopens it.
-- Concurrency group `feedback`, no cancel-in-progress.
+- Concurrency group `feedback`, no cancel-in-progress, `queue: max` so a burst of labels is not
+  dropped.
+- Intake ends green with a notice while `AIRHEAD_TRIAGE_FUNCTION` is unset on the api function
+  (the infra is not applied yet).
+- After grooming, a plain step fails the run if the `docs/roadmap-triage` PR changes any file
+  but `docs/ROADMAP.md`. The tool list given to the model is a convenience, not the boundary.
+- A groom that fails or is unsure is not retried by the schedule: the issue keeps
+  `needs-grooming`. Remove and re-add the label, or dispatch the workflow with the issue number.
 
 ### What grooming does (the prompt's contract)
 

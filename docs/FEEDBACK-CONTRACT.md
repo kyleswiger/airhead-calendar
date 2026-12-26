@@ -63,7 +63,8 @@ Body:    { "text": string, "surface"?: "phone" | "kiosk" }
 - `429 rate_limited` when the household is at the daily cap. Nothing is stored.
 - `401 unauthorized` for a missing or unknown member, as on every other route.
 
-There is no list route. The maintainer reads stored notes with the admin CLI:
+There is no list route. The maintainer reads stored notes with the admin CLI (what happens to a
+note after it is stored is `docs/FEEDBACK-TRIAGE-CONTRACT.md`):
 
 ```
 python -m airhead.admin list-feedback --household <id> [--limit 20]

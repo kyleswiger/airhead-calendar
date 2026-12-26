@@ -2,18 +2,19 @@
 
 Family calendar for a wall-mounted kitchen touchscreen: relevance tiers (work noise collapses to a
 busy band) + an agentic chat interface (Claude via Bedrock). Public repo, no deployment values committed.
-Spec: `docs/PRD.md`; queue: `docs/ROADMAP.md`; contracts: `docs/M1-CONTRACT.md`, `docs/M2-CONTRACT.md`, `docs/ROUTINES-CONTRACT.md`, `docs/FEEDBACK-CONTRACT.md`, `docs/IMPORT-CONTRACT.md`.
+Spec: `docs/PRD.md`; queue: `docs/ROADMAP.md`; contracts: `docs/M1-CONTRACT.md`, `docs/M2-CONTRACT.md`, `docs/ROUTINES-CONTRACT.md`, `docs/FEEDBACK-CONTRACT.md`, `docs/FEEDBACK-TRIAGE-CONTRACT.md`, `docs/IMPORT-CONTRACT.md`.
 
 ## Layout
 - `backend/` — Python 3.12+, FastAPI + Mangum. `src/airhead/`: `api/` (routes, `deps.py` = env Settings),
   `agent/` (prompt, tool loop, tools), `repo/` (`sqlite.py` / `dynamo.py` behind `base.py`, `turns.py`),
   `routines/`, `imports/` (calendar import: service, fetcher, extractor, worker; shared types in `types.py`),
+  `triage/` (feedback triage: worker, paraphrase, scrub, outbox, and the `intake` CLI that CI runs),
   `domain.py`, `recurrence.py`, `handler.py` (Lambda entry `airhead.handler.handler`; the import worker's is
   `airhead.imports.worker.handler`).
 - `frontend/` — Vite + React 19 + TS. `src/api.ts` picks real API vs bundled fixtures.
   Two shells in one bundle: kiosk (`App.tsx` + `components/` + `index.css`) and phone (`src/phone/`),
   chosen by `lib/surface.ts`. `public/` = manifest + icons. `e2e/` = Playwright smoke suite.
-- `infra/` — Terraform, single stack (S3+CloudFront site, DynamoDB, 3 Lambdas, HTTP API, Cognito, SNS feedback topic,
+- `infra/` — Terraform, single stack (S3+CloudFront site, DynamoDB, 4 Lambdas, HTTP API, Cognito, SNS feedback topic,
   import upload bucket, GitHub OIDC role).
 - `kiosk/` — placeholder README only (M5). `deploy.sh` — manual frontend ship from TF outputs.
 
@@ -39,12 +40,14 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
 - `ci.yml` (PR + push main): backend ruff/pytest on py3.13, frontend typecheck+build+Playwright smoke on node 22,
   terraform fmt/validate (TF 1.9.6, no creds).
 - `deploy.yml` (push to main, or `workflow_dispatch` = ship both): paths-filtered. Backend → builds
-  once, `update-function-code` on `airhead-api`, `airhead-agent` and (once applied) `airhead-import`. Frontend → resolves API URL /
+  once, `update-function-code` on `airhead-api`, `airhead-agent` and (once applied) `airhead-import` and `airhead-feedback-triage`. Frontend → resolves API URL /
   bucket (`airhead-site-<account>`) / CloudFront id (by comment) from the live account, builds, syncs S3,
   invalidates. **Merge to main = prod deploy; no approval gate, no staging env.**
 - `release.yml`: release-please (`simple`) on main → release PRs + `CHANGELOG.md`.
 - `secret-scan.yml`: gitleaks (config `.gitleaks.toml`); false positives → `gitleaks:allow` or allowlist.
 - `claude.yml` (@claude mentions) and `claude-code-review.yml` (auto review on every PR).
+- `feedback.yml` (hourly, dispatch, or the `needs-grooming` label): files issues from the feedback outbox, then a
+  Claude job grooms each one and updates the rolling PR `docs/roadmap-triage`. Its brief is `.github/prompts/feedback-groom.md`.
 - Terraform is **never** run by CI. Infra changes = manual `terraform apply` in `infra/` by the owner.
 
 ## Environments / config
@@ -59,7 +62,9 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
   `AIRHEAD_FAMILY_HOUSEHOLD_ID`, `AIRHEAD_COGNITO_CLIENT_ID`, `AIRHEAD_FEEDBACK_TOPIC_ARN`,
   `AIRHEAD_FEEDBACK_OWNER_MEMBER_ID` (both optional to the code), `AIRHEAD_IMPORT_BUCKET`,
   `AIRHEAD_IMPORT_FUNCTION` (both optional: unset = import off), and on the import function
-  `AIRHEAD_IMPORT_MODEL`, `AIRHEAD_IMPORT_EFFORT`, `AIRHEAD_IMPORT_MAX_TOKENS`.
+  `AIRHEAD_IMPORT_MODEL`, `AIRHEAD_IMPORT_EFFORT`, `AIRHEAD_IMPORT_MAX_TOKENS`; on the triage function
+  `AIRHEAD_TRIAGE_MODEL`, `AIRHEAD_TRIAGE_MAX_TOKENS`; and `AIRHEAD_TRIAGE_FUNCTION` on the api function, which no
+  code reads (it records that `infra/triage.tf` is applied, for `deploy.yml` and `feedback.yml`).
   Local-only: `AIRHEAD_SQLITE_PATH`, `AIRHEAD_IMPORT_FAKE=1` (canned import drafts, no model or network).
 - Two realms, one app: `/api/*` = public demo (`hh_1`), `/family/api/*` = private household behind
   the Cognito JWT authorizer (`infra/cognito.tf`, `api.tf`). `deps.get_household_id` picks the realm
@@ -110,4 +115,12 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
   addresses only, and never works around a site that blocks automated readers (`imports/fetch.py`).
   Fetched pages, PDFs and images are untrusted data: the extraction model has no calendar tools.
   Where the phone shows it: `frontend/src/phone/importPolicy.ts` (family + fixture, never the public demo).
+- Feedback triage (`docs/FEEDBACK-TRIAGE-CONTRACT.md`): a note's own wording never leaves AWS. The triage
+  function writes a name-free paraphrase to the outbox partition (`PK = OUTBOX#FEEDBACK`), and that partition
+  is all CI can read (`dynamodb:LeadingKeys` condition in `github-actions.tf`). Never widen that statement, never
+  log or copy note text into an issue, PR, commit or workflow log, and never weaken `triage/scrub.py` without
+  its tests. Statuses and hand overrides: `python -m airhead.admin list-feedback | triage-feedback | mark-feedback`.
+- The deploy role trusts any job on `main` that can mint an OIDC token. A job that runs a model over issue,
+  PR or comment text must not have `id-token: write`; `feedback.yml`'s `groom` job has none on purpose and
+  uses `GITHUB_TOKEN`, so its roadmap PR needs a close and reopen before its required checks run.
 - Stacked PRs: delete the base branch on merge so GitHub retargets the child PR.
