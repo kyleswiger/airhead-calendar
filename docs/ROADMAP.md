@@ -39,6 +39,7 @@ Wanted, but each needs a contract or a measurement first.
 |---|---|---|---|
 | Tap an event to edit or delete it, on the phone and the kitchen screen | [#46](https://github.com/kyleswiger/airhead-calendar/issues/46) | L | A contract note first (`docs/EVENT-EDIT-CONTRACT.md`). Decided 2026-12-25: both shells, "this event" and "all events" for repeating events, every field in the sheet with a "More" section. Whole-series edits already have API routes; single-occurrence edits need API and agent-tool work. |
 | Agent turn latency: first turn about 14 s against a target under 8 s | [#9](https://github.com/kyleswiger/airhead-calendar/issues/9) | M | A fresh measurement after the `agent_effort = low` default (#23). If still over target: streaming or an async turn. |
+| A choice of color themes beyond the one dark palette, picked on the phone | [#56](https://github.com/kyleswiger/airhead-calendar/issues/56) | M | Owner decisions 4 to 6: which themes, whether the kitchen screen gets a picker, whether a light theme is wanted on the wall display. |
 
 ## Later
 
@@ -75,6 +76,9 @@ Nothing below can move without the owner.
 2. Real-device check of the tablet layout (#48, shipped) on both iPad minis: Safari tab and
    Home Screen app, both orientations.
 3. M6: kitchen voice in a Safari tab, or server-side transcription.
+4. [#56](https://github.com/kyleswiger/airhead-calendar/issues/56): which color themes to offer (suggest the current dark, one light and two or three others).
+5. [#56](https://github.com/kyleswiger/airhead-calendar/issues/56): does the kitchen screen get a theme picker, or one fixed theme? Suggest phone-only first.
+6. [#56](https://github.com/kyleswiger/airhead-calendar/issues/56): is a light theme wanted on the kitchen screen, which needs a real-device check?
 
 Decided 2026-12-25: push-to-talk on the phone is on for the family household; the two
 kitchen-screen overflows are to be fixed (in #48); tap-to-edit scope (on #46); no Workspace
@@ -167,5 +171,6 @@ One row per note, newest first. Read the notes themselves with
 
 | Date | Via | Summary | Outcome |
 |---|---|---|---|
+| 2026-12-27 | phone form, phone | Would like a wider choice of color themes than a basic light and dark | #56 (Next) |
 | 2026-12-25 | agent, tablet | Wants a way to see the password while typing it at sign-in | #44 (shipped) |
 | 2026-12-25 | phone form, tablet | Could not tell how to change an event after adding it, or whether asking the agent was the way | #45 (shipped) for the wayfinding, #46 (Next) for direct editing |
