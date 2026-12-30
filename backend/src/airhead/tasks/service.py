@@ -104,20 +104,28 @@ class TaskService:
             raise NotFound("No such list.")
         return stored
 
-    def _may_change_sharing(self, actor: Member, owner: Member | None) -> bool:
-        """An adult decides for a minor's list, and only the owner for their own."""
+    def _may_change_sharing(self, actor: Member, owner: Member | None, *, shared: bool) -> bool:
+        """Whether the actor may flip who else sees a list that is now `shared` or not.
+
+        An adult's list is its owner's call alone. A minor's is hidden by an adult, as
+        privacy granted, and shared again by the minor, whom no adult can then overrule:
+        by then no adult can open it.
+        """
         if owner is None:
             return False
         if owner.is_adult:
             return owner.member_id == actor.member_id
-        return actor.is_adult
+        return actor.is_adult or (owner.member_id == actor.member_id and not shared)
 
     def _opened(self, actor: Member, task_list: TaskList) -> OpenList:
         owner_id = task_list.owner_member_id
         owner = (
             actor if owner_id == actor.member_id else self.members.get(self.household_id, owner_id)
         )
-        return OpenList(task_list, self._may_change_sharing(actor, owner))
+        return OpenList(
+            task_list,
+            self._may_change_sharing(actor, owner, shared=task_list.adults_can_see),
+        )
 
     # --- reads ----------------------------------------------------------------
 
@@ -140,7 +148,12 @@ class TaskService:
             )
 
         return [
-            OpenList(t, self._may_change_sharing(actor, roster.get(t.owner_member_id)))
+            OpenList(
+                t,
+                self._may_change_sharing(
+                    actor, roster.get(t.owner_member_id), shared=t.adults_can_see
+                ),
+            )
             for t in sorted((t for t in stored if self._may_open(actor, t)), key=order)
         ]
 
@@ -193,7 +206,7 @@ class TaskService:
         owner = self._owner_for_new_list(actor, owner_member_id or actor.member_id)
         shared = not owner.is_adult if adults_can_see is None else adults_can_see
         if not owner.is_adult and not shared:
-            if not self._may_change_sharing(actor, owner):
+            if not actor.is_adult:
                 raise Forbidden("Only an adult can hide this list from the other adults.")
             # Made hidden, it would vanish from the adult who just made it.
             raise InvalidRequest("A list made for a child starts out shared with the adults.")
@@ -226,7 +239,7 @@ class TaskService:
             )
         )
         self._log("create", actor, saved.list_id)
-        return OpenList(saved, self._may_change_sharing(actor, owner))
+        return OpenList(saved, self._may_change_sharing(actor, owner, shared=shared))
 
     def _owner_for_new_list(self, actor: Member, owner_id: str) -> Member:
         if owner_id == actor.member_id:

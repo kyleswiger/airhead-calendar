@@ -232,11 +232,19 @@ function Editor({
           <span>Let the other adults open it too</span>
         </label>
       ) : null}
-      {/* One way: once hidden, no adult can open the list to share it again. */}
+      {/* Hidden by an adult. Until it is shared again no adult can open it, so this is the child's alone. */}
+      {list.canChangeSharing && childs && own && !list.adultsCanSee ? (
+        <div className="ph-tasks__share">
+          <p className="ph-tasks__hint">Only you can open this list.</p>
+          <button type="button" className="ph-btn" onClick={() => void tasks.patchList(listId, { adultsCanSee: true })}>
+            Share with adults again
+          </button>
+        </div>
+      ) : null}
       {list.canChangeSharing && childs && !own ? (
         <TwoStep
           label="Hide from adults"
-          question={`Only ${ownerName} will be able to open “${list.name}”. No adult can undo this.`}
+          question={`Adults will stop seeing “${list.name}”. ${ownerName} can share it again.`}
           yes="Hide it"
           no="Keep it shared"
           onYes={async () => {

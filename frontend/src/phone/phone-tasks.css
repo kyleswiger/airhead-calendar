@@ -304,6 +304,13 @@
   align-self: flex-start;
 }
 
+.phone .ph-tasks__share {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.8rem;
+}
+
 .phone .ph-tasks__ask {
   display: flex;
   flex-direction: column;
