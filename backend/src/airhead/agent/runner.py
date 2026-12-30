@@ -96,6 +96,10 @@ class AgentDeps:
     feedback: FeedbackChannel | None = None
     # None on the public demo and until imports are set up; same consequence as above.
     imports: ImportStarter | None = None
+    # None on the public demo: no task tools, no prompt section (docs/TASKS-CONTRACT.md).
+    tasks: Any | None = None
+    # None on the public demo: no meal tools, no prompt section (docs/MEALS-CONTRACT.md).
+    meals: Any | None = None
 
 
 def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
@@ -114,6 +118,8 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
         confirm=request.confirm,
         feedback=deps.feedback,
         imports=deps.imports,
+        tasks=deps.tasks,
+        meals=deps.meals,
         typed=(
             *(typed_text(message) for message in past),
             # A confirm turn's message is filler the display wrote, not typed text.
@@ -152,6 +158,8 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
             feedback=deps.feedback is not None,
             maintainer_id=deps.feedback.owner_member_id if deps.feedback else None,
             imports=deps.imports is not None,
+            tasks=deps.tasks is not None,
+            meals=deps.meals is not None,
         ),
         tools=build_tools(ctx),
         messages=messages,

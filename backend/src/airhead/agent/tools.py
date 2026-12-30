@@ -127,6 +127,12 @@ class ToolContext:
     feedback: FeedbackChannel | None = None
     # Starts calendar imports. None (the demo, or not set up) = no `start_import` tool.
     imports: ImportStarter | None = None
+    # Personal task lists (docs/TASKS-CONTRACT.md): an `airhead.tasks.service.TaskService`.
+    # None (the public demo) = no task tools.
+    tasks: Any | None = None
+    # Meal planning (docs/MEALS-CONTRACT.md): an `airhead.meals.service.MealService`.
+    # None (the public demo) = no meal tools.
+    meals: Any | None = None
     # What the person typed, this turn and in the replayed turns before it. Never tool
     # results, replies or calendar text: `start_import` trusts links found here.
     typed: tuple[str, ...] = ()
@@ -1682,6 +1688,13 @@ def build_tools(ctx: ToolContext) -> list[Any]:
 
         import_tools.append(start_import)
 
+    # Same rule again: absent, not refused, on the demo. Imported here because both
+    # modules import this one for `_safe`, `_read` and the gate.
+    from airhead.agent import meal_tools, task_tools
+
+    task_list_tools: list[Any] = task_tools.build(ctx) if ctx.tasks is not None else []
+    meal_plan_tools: list[Any] = meal_tools.build(ctx) if ctx.meals is not None else []
+
     # Stable order: the tool list renders ahead of the system prompt, so a
     # reshuffle here silently invalidates the whole cached prefix.
     return [
@@ -1704,4 +1717,7 @@ def build_tools(ctx: ToolContext) -> list[Any]:
         unmerge,
         update_event,
         update_routine,
+        # After everything else, so the demo's prefix is what it was before these existed.
+        *task_list_tools,
+        *meal_plan_tools,
     ]
