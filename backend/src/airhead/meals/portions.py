@@ -1,8 +1,9 @@
 """Portion arithmetic (docs/MEALS-CONTRACT.md). Pure functions, no clock, no I/O.
 
 The model never does this sum: every portion number in a reply comes from here, through
-the `portion_plan` tool. The rounding is done on integers, so a tie always rounds up
-(more food rather than less) instead of following float or banker's rounding.
+the `portion_plan` tool. The scale rounds *up* to the next quarter, so a plan never comes
+out below what was asked for. The rounding is done on integers, so a tie in the decimal
+also rounds up instead of following float or banker's rounding.
 """
 
 from __future__ import annotations
@@ -45,8 +46,8 @@ def portion_plan(
 ) -> PortionPlan:
     _check("recipe_servings", recipe_servings, 1, MAX_SERVINGS)
     target = target_servings(eaters, leftover_days, leftover_eaters)
-    # floor(4 * target / recipe + 1/2): the nearest quarter, ties up.
-    quarters = max((8 * target + recipe_servings) // (2 * recipe_servings), 1)
+    # ceil(4 * target / recipe). At least 1, because the target is.
+    quarters = -(-4 * target // recipe_servings)
     # floor(10 * recipe * quarters / 4 + 1/2): tenths of a portion, ties up.
     cooked_tenths = (5 * recipe_servings * quarters + 1) // 2
     leftover_tenths = max(cooked_tenths - 10 * eaters, 0)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 import pytest
 
 from airhead.meals.portions import PortionPlan, leftover_portions, portion_plan, target_servings
@@ -39,15 +41,17 @@ def test_target_servings() -> None:
     [
         (4, 4, 1.0),
         (4, 8, 2.0),
-        (7, 4, 0.5),  # 0.571 is nearer to a half
-        (3, 2, 0.75),  # 0.667 is nearer to three quarters
-        (8, 3, 0.5),  # exactly 0.375: a tie rounds up
-        (8, 5, 0.75),  # exactly 0.625: up again, where round() would go down
+        (8, 2, 0.25),  # an exact quarter stays as it is
+        (12, 9, 0.75),
+        (7, 4, 0.75),  # 0.571, though a half is nearer
+        (3, 2, 0.75),  # 0.667
+        (8, 3, 0.5),  # 0.375
+        (50, 13, 0.5),  # 0.26, just over a quarter
         (50, 1, 0.25),  # never below a quarter
         (1, 20, 20.0),
     ],
 )
-def test_the_scale_is_the_nearest_quarter(recipe: int, eaters: int, scale: float) -> None:
+def test_the_scale_rounds_up_to_the_next_quarter(recipe: int, eaters: int, scale: float) -> None:
     assert portion_plan(recipe, eaters).scale == scale
 
 
@@ -57,7 +61,8 @@ def test_the_scale_is_the_nearest_quarter(recipe: int, eaters: int, scale: float
         (5, 1, 1.3, 0.3),  # 5 x 0.25 = 1.25, a tie, up
         (3, 2, 2.3, 0.3),  # 3 x 0.75 = 2.25
         (50, 1, 12.5, 11.5),
-        (7, 4, 3.5, 0.0),  # rounding can land under the number eating; floored at 0
+        (7, 4, 5.3, 1.3),
+        (4, 4, 4.0, 0.0),
     ],
 )
 def test_cooked_and_left_over_have_one_decimal(
@@ -69,10 +74,21 @@ def test_cooked_and_left_over_have_one_decimal(
 
 @pytest.mark.parametrize(
     ("args", "days"),
-    [((4, 2, 2, 1), 2), ((4, 2, 1, 2), 1), ((6, 3, 1, 2), 0), ((50, 1, 0, 3), 3), ((4, 4), 0)],
+    [((4, 2, 2, 1), 2), ((4, 2, 1, 2), 1), ((6, 3, 1, 2), 1), ((50, 1, 0, 3), 3), ((4, 4), 0)],
 )
 def test_days_covered_counts_whole_days(args: tuple[int, ...], days: int) -> None:
     assert portion_plan(*args).leftover_days_covered == days
+
+
+def test_a_plan_never_falls_short_of_what_was_asked_for() -> None:
+    every_input = itertools.product(range(1, 51), range(1, 21), range(8), range(1, 21))
+    for recipe, eaters, days, leftover_eaters in every_input:
+        plan = portion_plan(recipe, eaters, days, leftover_eaters)
+        asked = (recipe, eaters, days, leftover_eaters)
+        assert plan.cooked_servings >= plan.target_servings, asked
+        assert plan.leftover_days_covered >= days, asked
+        # And by no more than the rounding: under a quarter recipe, plus the decimal.
+        assert plan.cooked_servings < plan.target_servings + recipe / 4 + 0.1, asked
 
 
 def test_the_ends_of_every_range_are_allowed() -> None:

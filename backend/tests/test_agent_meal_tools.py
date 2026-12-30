@@ -227,10 +227,11 @@ def test_portion_plan_reports_the_contract_fixture(sqlite_conn: Any) -> None:
     assert h.ctx.outcomes == []
 
 
-def test_portion_plan_says_when_rounding_leaves_too_little(sqlite_conn: Any) -> None:
+def test_portion_plan_rounds_up_to_enough(sqlite_conn: Any) -> None:
     result = Harness(sqlite_conn).call("portion_plan", recipe_servings=7, eaters=4)
-    assert "That makes 3.5 portions for 4 people eating." in result
-    assert "less than was wanted" in result
+    assert "Multiply the recipe by 0.75." in result
+    assert "That makes 5.3 portions for 4 people eating." in result
+    assert "Left over: 1.3 portions" in result
 
 
 def test_portion_plan_refuses_a_bad_number_plainly(sqlite_conn: Any) -> None:
