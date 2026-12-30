@@ -8,7 +8,9 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
+from botocore.exceptions import EndpointConnectionError
 
+from airhead.repo.base import RepoError
 from airhead.repo.reminders import (
     MAX_SUBSCRIPTIONS,
     DynamoReminderRepo,
@@ -169,27 +171,28 @@ def test_a_marker_is_written_once(backend: Backend) -> None:
     assert claim(HOUSEHOLD, "rtn_1", DUE + timedelta(days=1), at=NOW)
     assert claim(HOUSEHOLD, "rtn_2", DUE, at=NOW)
     assert claim("hh_other", "rtn_1", DUE, at=NOW)
-    ninety_days = NOW + timedelta(days=90)
     assert backend.repo.list_markers(HOUSEHOLD) == {
-        ("rtn_1", DUE): ninety_days,
-        ("rtn_1", DUE + timedelta(days=1)): ninety_days,
-        ("rtn_2", DUE): ninety_days,
+        ("rtn_1", DUE),
+        ("rtn_1", DUE + timedelta(days=1)),
+        ("rtn_2", DUE),
     }
 
 
-def test_ttl_is_epoch_seconds(backend: Backend) -> None:
+def test_a_marker_never_expires(backend: Backend) -> None:
     backend.repo.claim_reminder(HOUSEHOLD, "rtn_1", DUE, at=NOW)
     (row,) = backend.rows("reminder_markers", "REMINDED#")
-    assert int(row["ttl"]) == int((NOW + timedelta(days=90)).timestamp())
+    assert "ttl" not in row
 
 
-def test_a_marker_can_be_kept_longer_but_not_created_that_way(backend: Backend) -> None:
-    later = NOW + timedelta(days=70)
-    backend.repo.extend_marker(HOUSEHOLD, "rtn_1", DUE, at=later)
-    assert backend.repo.list_markers(HOUSEHOLD) == {}
-    backend.repo.claim_reminder(HOUSEHOLD, "rtn_1", DUE, at=NOW)
-    backend.repo.extend_marker(HOUSEHOLD, "rtn_1", DUE, at=later)
-    assert backend.repo.list_markers(HOUSEHOLD) == {("rtn_1", DUE): later + timedelta(days=90)}
+def test_a_connection_that_drops_is_a_repo_error() -> None:
+    class Table:
+        def put_item(self, **kw: Any) -> None:
+            raise EndpointConnectionError(endpoint_url="https://dynamodb.example.com")
+
+    repo = DynamoReminderRepo(TEST_TABLE)
+    repo._table = Table()
+    with pytest.raises(RepoError):
+        repo.claim_reminder(HOUSEHOLD, "rtn_1", DUE, at=NOW)
 
 
 # --- test pushes -------------------------------------------------------------

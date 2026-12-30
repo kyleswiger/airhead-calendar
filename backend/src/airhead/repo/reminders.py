@@ -6,10 +6,12 @@
                    SK = REMINDED#<routineId>#<dueOn>          a reminder that went out
                    SK = PUSHTEST#<memberId>#<localDate>       test pushes sent that day
 
-A marker is never judged by its `ttl` here: one that is still stored still counts, so a
-late DynamoDB sweep can only suppress a second reminder, never cause one.
+A marker has no `ttl`, on purpose: a routine can stay on one due date for as long as it is
+paused or overdue, and an expired marker would let it be reminded twice. They are tiny and
+a household writes about a hundred a year.
 
-As in `feedback.py`: `ttl` is **epoch seconds**, and nothing imports boto3 at module scope.
+As in `feedback.py`: the `ttl` of a `PUSHTEST` row is **epoch seconds**, and nothing imports
+boto3 at module scope.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -30,7 +32,6 @@ from airhead.repo.base import RepoError
 
 DEFAULT_TABLE = "airhead"
 MAX_SUBSCRIPTIONS = 10
-MARKER_TTL = timedelta(days=90)
 TEST_COUNT_TTL = timedelta(days=2)
 
 
@@ -65,10 +66,6 @@ class ReminderSettings:
     school_day_time: str = "17:00"
     other_day_time: str = "10:00"
     no_school_dates: tuple[date, ...] = ()
-
-
-def _marker_expiry(at: datetime) -> int:
-    return int((at + MARKER_TTL).timestamp())
 
 
 @runtime_checkable
@@ -111,15 +108,8 @@ class ReminderRepo(Protocol):
         """Write the marker. False when it is already there: somebody else's reminder."""
         ...
 
-    def list_markers(self, household_id: str) -> dict[tuple[str, date], datetime]:
-        """`(routine_id, due_on)` -> when the marker may be swept."""
-        ...
-
-    def extend_marker(
-        self, household_id: str, routine_id: str, due_on: date, *, at: datetime
-    ) -> None:
-        """Keep an existing marker for another `MARKER_TTL` from `at`. A marker that is
-        gone stays gone."""
+    def list_markers(self, household_id: str) -> set[tuple[str, date]]:
+        """Every `(routine_id, due_on)` that has been reminded."""
         ...
 
     def count_test(
@@ -149,11 +139,13 @@ def _marker_key(household_id: str, routine_id: str, due_on: date) -> dict[str, s
 @contextmanager
 def _translate_dynamo() -> Iterator[None]:
     # Imported inside the guard so the module stays importable without botocore.
-    from botocore.exceptions import ClientError
+    from botocore.exceptions import BotoCoreError, ClientError
 
     try:
         yield
-    except ClientError as exc:  # Nothing above the repo layer may see a botocore type.
+    # Nothing above the repo layer may see a botocore type. A timeout or a dropped
+    # connection is a BotoCoreError, which is not a ClientError.
+    except (BotoCoreError, ClientError) as exc:
         raise RepoError(str(exc)) from exc
 
 
@@ -309,29 +301,16 @@ class DynamoReminderRepo:
                 **_marker_key(household_id, routine_id, due_on),
                 "entity": "reminded",
                 "sentAt": encode_instant(at),
-                "ttl": _marker_expiry(at),
             },
             ConditionExpression="attribute_not_exists(PK)",
         )
 
-    def list_markers(self, household_id: str) -> dict[tuple[str, date], datetime]:
-        found: dict[tuple[str, date], datetime] = {}
+    def list_markers(self, household_id: str) -> set[tuple[str, date]]:
+        found: set[tuple[str, date]] = set()
         for item in self._query(household_id, "REMINDED#"):
             _, routine_id, due_on = item["SK"].split("#")
-            found[(routine_id, date.fromisoformat(due_on))] = _from_epoch(int(item["ttl"]))
+            found.add((routine_id, date.fromisoformat(due_on)))
         return found
-
-    def extend_marker(
-        self, household_id: str, routine_id: str, due_on: date, *, at: datetime
-    ) -> None:
-        self._write_if(
-            self.table.update_item,
-            Key=_marker_key(household_id, routine_id, due_on),
-            UpdateExpression="SET #ttl = :ttl",
-            ConditionExpression="attribute_exists(PK)",
-            ExpressionAttributeNames={"#ttl": "ttl"},  # a reserved word
-            ExpressionAttributeValues={":ttl": _marker_expiry(at)},
-        )
 
     def count_test(
         self, household_id: str, member_id: str, day: date, *, limit: int, at: datetime
@@ -349,10 +328,6 @@ class DynamoReminderRepo:
                 ":limit": limit,
             },
         )
-
-
-def _from_epoch(seconds: int) -> datetime:
-    return datetime.fromtimestamp(seconds, UTC)
 
 
 def _subscription_to_item(s: PushSubscription) -> dict[str, Any]:
@@ -419,7 +394,6 @@ CREATE TABLE IF NOT EXISTS reminder_markers (
     routine_id   TEXT NOT NULL,
     due_on       TEXT NOT NULL,
     sent_at      TEXT NOT NULL,
-    ttl          INTEGER NOT NULL,
     PRIMARY KEY (household_id, routine_id, due_on)
 );
 CREATE TABLE IF NOT EXISTS push_tests (
@@ -577,34 +551,22 @@ class SqliteReminderRepo:
     ) -> bool:
         return bool(
             self._write(
-                "INSERT OR IGNORE INTO reminder_markers VALUES (?,?,?,?,?)",
+                "INSERT OR IGNORE INTO reminder_markers VALUES (?,?,?,?)",
                 (
                     household_id,
                     routine_id,
                     due_on.isoformat(),
                     encode_instant(at),
-                    _marker_expiry(at),
                 ),
             )
         )
 
-    def list_markers(self, household_id: str) -> dict[tuple[str, date], datetime]:
+    def list_markers(self, household_id: str) -> set[tuple[str, date]]:
         with _translate_sqlite():
             rows = self.conn.execute(
                 "SELECT * FROM reminder_markers WHERE household_id = ?", (household_id,)
             ).fetchall()
-        return {
-            (r["routine_id"], date.fromisoformat(r["due_on"])): _from_epoch(r["ttl"]) for r in rows
-        }
-
-    def extend_marker(
-        self, household_id: str, routine_id: str, due_on: date, *, at: datetime
-    ) -> None:
-        self._write(
-            "UPDATE reminder_markers SET ttl = ? "
-            "WHERE household_id = ? AND routine_id = ? AND due_on = ?",
-            (_marker_expiry(at), household_id, routine_id, due_on.isoformat()),
-        )
+        return {(r["routine_id"], date.fromisoformat(r["due_on"])) for r in rows}
 
     def count_test(
         self, household_id: str, member_id: str, day: date, *, limit: int, at: datetime

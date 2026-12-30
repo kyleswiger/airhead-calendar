@@ -122,7 +122,7 @@ def test_a_test_push(world: World) -> None:
     event = {"test": {"memberId": ALEX, "subscriptionId": DEVICE.subscription_id}}
     assert world.run(event) == counts(sent=1)
     assert world.pushed == [DEVICE.endpoint]
-    assert world.repo.list_markers(HOUSEHOLD) == {}
+    assert world.repo.list_markers(HOUSEHOLD) == set()
 
 
 @pytest.mark.parametrize(
@@ -164,7 +164,7 @@ def test_a_key_pair_that_does_not_match_uses_up_no_marker(
     deps.get_settings.cache_clear()
     assert world.run() == counts()
     assert "reminders_key_mismatch" in caplog.messages
-    assert world.repo.list_markers(HOUSEHOLD) == {}
+    assert world.repo.list_markers(HOUSEHOLD) == set()
 
 
 def test_logs_carry_counts_and_nothing_private(
