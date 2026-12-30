@@ -86,3 +86,25 @@ test("the public demo shows no dinner and asks for none", async ({ page }) => {
   await expect(page.getByText(/dinner/i)).toHaveCount(0);
   expect(asked).toEqual([]);
 });
+
+for (const { tool, before, after } of [
+  { tool: "set_meal", before: [], after: ["Dinner: Tacos · fresh"] },
+  { tool: "clear_meal", before: ["Dinner: Tacos · fresh"], after: [] },
+]) {
+  test(`${tool} by the agent: Dinner plan updated, and the line follows`, async ({ page, agent }) => {
+    await new ApiMode().install(page, "family", BASE);
+    const tacos = mealRecord(TODAY, "Tacos");
+    const stub = await new MealsStub(...(before.length > 0 ? [tacos] : [])).install(page);
+    await open(page);
+    await expect(lines(page)).toHaveText(before);
+    await page.getByRole("button", { name: "Ask the calendar" }).click();
+    const chat = page.getByRole("dialog", { name: "Ask the calendar" });
+    agent.reply({ reply: "Done.", actions: [{ tool, status: "ok", detail: TODAY }] });
+    if (after.length > 0) stub.meals.set(TODAY, tacos);
+    else stub.meals.clear();
+    await chat.getByRole("textbox").fill("change dinner");
+    await chat.getByRole("textbox").press("Enter");
+    await expect(chat.locator(".bubble--agent")).toHaveText("Done.✓ Dinner plan updated");
+    await expect(lines(page)).toHaveText(after);
+  });
+}

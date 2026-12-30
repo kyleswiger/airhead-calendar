@@ -12,8 +12,8 @@ import {
 
 import { ConfirmGate } from "../components/ConfirmGate";
 import type { ChatEntry } from "../hooks/useAgentChat";
-import { isApplied, isListChange, isNoteSent, startedImport } from "../lib/agent";
-import { ChangeSummary, ListsUpdated, NoteSent } from "./ChangeSummary";
+import { isApplied, isListChange, isMealChange, isNoteSent, startedImport } from "../lib/agent";
+import { ChangeSummary, DinnerPlanUpdated, ListsUpdated, NoteSent } from "./ChangeSummary";
 import { recordEvent } from "./chatRecords";
 import type { PhoneChatProps } from "./contract";
 import { AgentImportCard, ImportBanner, ImportCard } from "./ImportCard";
@@ -349,9 +349,13 @@ export function PhoneChat({ chat, actor, actorId, members, intro, active, keyboa
       );
     }
     const firstListChange = entry.actions.findIndex(isListChange);
+    const firstMealChange = entry.actions.findIndex(isMealChange);
     const done = entry.actions
       .map((action, index) => ({ action, index }))
-      .filter(({ action, index }) => isApplied(action) || isNoteSent(action) || index === firstListChange);
+      .filter(
+        ({ action, index }) =>
+          isApplied(action) || isNoteSent(action) || index === firstListChange || index === firstMealChange,
+      );
     return (
       <div key={entry.id} className="ph-chat__turn">
         <div className="ph-bubble ph-bubble--agent">
@@ -364,6 +368,8 @@ export function PhoneChat({ chat, actor, actorId, members, intro, active, keyboa
                 <NoteSent key={index} />
               ) : isListChange(action) ? (
                 <ListsUpdated key={index} />
+              ) : isMealChange(action) ? (
+                <DinnerPlanUpdated key={index} />
               ) : (
                 <ChangeSummary
                   key={index}

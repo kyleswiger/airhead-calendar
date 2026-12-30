@@ -247,6 +247,38 @@ test("a dinner the agent planned shows up without a reload", async ({ page, agen
   await expect(line(page, 0)).toHaveText("Dinner: Tacos · fresh");
 });
 
+test("the agent's dinner changes say Dinner plan updated, once a turn, and the line follows", async ({ page, agent }) => {
+  const stub = new MealsStub(mealRecord(TODAY, "Tacos"));
+  await openFamily(page, stub);
+  await expect(line(page, 0)).toHaveText("Dinner: Tacos · fresh");
+  agent.reply({
+    reply: "Moved it to tomorrow.",
+    actions: [
+      { tool: "clear_meal", status: "ok", detail: TODAY },
+      { tool: "set_meal", status: "ok", detail: TOMORROW },
+    ],
+  });
+  stub.meals.clear();
+  stub.meals.set(TOMORROW, mealRecord(TOMORROW, "Tacos"));
+  await page.getByRole("button", { name: /^Ask/ }).tap();
+  await page.locator("#ph-chat-input").fill("tacos tomorrow instead");
+  await page.locator(".ph-chat__send").tap();
+  await expect(page.locator(".ph-change")).toHaveText(["✓ Dinner plan updated"]);
+  await expect(page.getByText("Calendar updated")).toHaveCount(0);
+  await expect(line(page, 0)).toHaveText("Plan dinner");
+  await expect(line(page, 1)).toHaveText("Dinner: Tacos · fresh");
+});
+
+test("a dinner change that failed says nothing", async ({ page, agent }) => {
+  await openFamily(page, new MealsStub());
+  agent.reply({ reply: "Only a grown-up can.", actions: [{ tool: "set_meal", status: "error", detail: "forbidden" }] });
+  await page.getByRole("button", { name: /^Ask/ }).tap();
+  await page.locator("#ph-chat-input").fill("tacos tonight");
+  await page.locator(".ph-chat__send").tap();
+  await expect(page.locator(".ph-bubble--agent")).toHaveText("Only a grown-up can.");
+  await expect(page.locator(".ph-change")).toHaveCount(0);
+});
+
 /* ---------------------------------------------------------- failures -- */
 
 test("a 403 is said in plain words, and what was typed stays", async ({ page }) => {

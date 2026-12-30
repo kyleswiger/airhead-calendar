@@ -39,7 +39,16 @@ const LIST_TOOLS: ReadonlySet<string> = new Set([
   "delete_task_list",
 ]);
 
-const NOT_CALENDAR_WRITES: ReadonlySet<string> = new Set([...READ_TOOLS, ...LIST_TOOLS, NOTE_TOOL, IMPORT_TOOL]);
+/** Changes to the dinner plan: shown beside the calendar, never an event on it (docs/MEALS-CONTRACT.md). */
+const MEAL_TOOLS: ReadonlySet<string> = new Set(["set_meal", "clear_meal"]);
+
+const NOT_CALENDAR_WRITES: ReadonlySet<string> = new Set([
+  ...READ_TOOLS,
+  ...LIST_TOOLS,
+  ...MEAL_TOOLS,
+  NOTE_TOOL,
+  IMPORT_TOOL,
+]);
 
 /** The server's own word that the write landed. */
 export function isApplied(action: AgentAction): boolean {
@@ -56,15 +65,20 @@ export function isListChange(action: AgentAction): boolean {
   return action.status === "ok" && LIST_TOOLS.has(action.tool);
 }
 
+/** The server's own word that a planned dinner changed. */
+export function isMealChange(action: AgentAction): boolean {
+  return action.status === "ok" && MEAL_TOOLS.has(action.tool);
+}
+
 /** The id of the calendar import this action started, or null if it did not start one. */
 export function startedImport(action: AgentAction): string | null {
   if (action.status !== "ok" || action.tool !== IMPORT_TOOL) return null;
   return action.detail !== undefined && action.detail.length > 0 ? action.detail : null;
 }
 
-/** True when the day on screen is now out of date and must be re-fetched. */
+/** True when the day on screen, its dinner line included, is now out of date and must be re-fetched. */
 export function hasAppliedWrite(actions: readonly AgentAction[]): boolean {
-  return actions.some(isApplied);
+  return actions.some((action) => isApplied(action) || isMealChange(action));
 }
 
 /**
