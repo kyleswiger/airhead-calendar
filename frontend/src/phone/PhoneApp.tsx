@@ -16,13 +16,16 @@ import { PhoneHeader } from "./PhoneHeader";
 import { PhoneTabs } from "./PhoneTabs";
 import { RemindersCard } from "./RemindersCard";
 import { SettingsSheet } from "./SettingsSheet";
+import { TasksPanel } from "./TasksPanel";
+import { tasksAllowed } from "./tasksPolicy";
 import { TodayGlance } from "./TodayGlance";
 import { useKeyboardViewport } from "./useKeyboardViewport";
+import { useTasks } from "./useTasks";
 import { voiceAllowed } from "./voicePolicy";
 import "./phone.css";
 
 function isTab(value: string | null): value is PhoneTab {
-  return value === "ask" || value === "agenda" || value === "routines";
+  return value === "ask" || value === "agenda" || value === "routines" || value === "tasks";
 }
 
 /** `?tab=` picks the first tab, so a home-screen shortcut can open straight into one. */
@@ -52,11 +55,11 @@ function rememberTab(tab: PhoneTab): void {
 
 /**
  * The phone shell: the agent is the product here. It opens on Ask, with today
- * at a glance above the composer; Agenda and Routines are one tap away.
+ * at a glance above the composer; Agenda, Routines and Lists are one tap away.
  *
  * Ask and Agenda stay mounted while hidden, so a half-typed message, the
  * conversation's scroll position and an expanded busy band all survive a tab
- * switch. Routines mounts on demand: it re-fetches on open, like the kiosk's.
+ * switch. Routines and Lists mount on demand and re-fetch on open.
  */
 export function PhoneApp({
   realm,
@@ -81,7 +84,11 @@ export function PhoneApp({
     };
   }, []);
 
-  const [tab, setTabState] = useState<PhoneTab>(initialTab);
+  const [openTab, setTabState] = useState<PhoneTab>(initialTab);
+  // `?tab=tasks` where there are no lists (the public demo) opens on Ask.
+  const listsAllowed = tasksAllowed(realm, usingFixture);
+  const tab = openTab === "tasks" && !listsAllowed ? "ask" : openTab;
+  const tasks = useTasks(actorId, tab === "tasks", today);
   const setTab = useCallback((next: PhoneTab) => {
     setTabState(next);
     rememberTab(next);
@@ -235,9 +242,15 @@ export function PhoneApp({
               />
             </div>
           ) : null}
+
+          {tab === "tasks" ? (
+            <div className="ph-panel ph-panel--tasks">
+              <TasksPanel tasks={tasks} actorId={actorId} members={members} />
+            </div>
+          ) : null}
         </main>
 
-        <PhoneTabs tab={tab} onSelect={setTab} askPending={chat.pending !== null} askBusy={chat.busy} />
+        <PhoneTabs tab={tab} tasks={listsAllowed} onSelect={setTab} askPending={chat.pending !== null} askBusy={chat.busy} />
       </div>
 
       {feedbackOpen ? (

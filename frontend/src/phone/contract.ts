@@ -22,7 +22,7 @@ import type { ImportItem } from "./importJobs";
 export type Surface = "phone" | "kiosk";
 
 /** The phone's destinations. `ask` is home. */
-export type PhoneTab = "ask" | "agenda" | "routines";
+export type PhoneTab = "ask" | "agenda" | "routines" | "tasks";
 
 /** Everything `App` hands the phone shell. `App` keeps the hooks so a surface flip loses nothing. */
 export interface PhoneAppProps {
