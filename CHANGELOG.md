@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/kyleswiger/airhead-calendar/compare/v1.6.0...v1.7.0) (2026-12-30)
+
+
+### Features
+
+* color themes, routine reminders, personal task lists and meal planning ([#62](https://github.com/kyleswiger/airhead-calendar/issues/62)) ([9aee17f](https://github.com/kyleswiger/airhead-calendar/commit/9aee17fd295b1c8f4c75913eac5b52356f32f18d))
+
 ## [1.6.0](https://github.com/kyleswiger/airhead-calendar/compare/v1.5.0...v1.6.0) (2026-12-26)
 
 
