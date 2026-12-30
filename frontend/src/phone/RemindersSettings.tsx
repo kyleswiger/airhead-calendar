@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 
 import { addDays, formatMonthDay, formatTime, formatWeekdayLong, formatWeekdayShort, todayIsoDate } from "../lib/format";
 import { MAX_NO_SCHOOL_DATES, type ReminderSettings } from "./remindersApi";
@@ -36,10 +36,14 @@ function dateLabel(date: string): string {
 /**
  * When reminders go out, for the whole household. Nothing is sent until Save,
  * and then only what changed, so two adults don't undo each other.
+ *
+ * Buttons with nothing to do are `aria-disabled`, not `disabled`: each goes
+ * idle right after it is pressed, and focus would fall off the page.
  */
 export function RemindersSettings({ settings, busy, saving, onSave, children }: RemindersSettingsProps) {
   const [changes, setChanges] = useState<Partial<ReminderSettings>>({});
   const [newDate, setNewDate] = useState("");
+  const addRef = useRef<HTMLButtonElement>(null);
   const id = useId();
   const shown: ReminderSettings = { ...settings, ...changes };
   const dirty = Object.keys(changes).length > 0;
@@ -59,13 +63,15 @@ export function RemindersSettings({ settings, busy, saving, onSave, children }: 
   };
 
   const full = shown.noSchoolDates.length >= MAX_NO_SCHOOL_DATES;
+  const canAdd = newDate !== "" && !full;
   const addDate = () => {
-    if (newDate === "" || full) return;
+    if (!canAdd) return;
     if (!shown.noSchoolDates.includes(newDate)) change("noSchoolDates", [...shown.noSchoolDates, newDate].sort());
     setNewDate("");
   };
 
   const save = async () => {
+    if (!dirty || busy) return;
     if (await onSave(changes)) setChanges({});
   };
 
@@ -135,12 +141,13 @@ export function RemindersSettings({ settings, busy, saving, onSave, children }: 
                     type="button"
                     className="ph-rem__remove"
                     aria-label={`Remove ${dateLabel(date)}`}
-                    onClick={() =>
+                    onClick={() => {
                       change(
                         "noSchoolDates",
                         shown.noSchoolDates.filter((d) => d !== date),
-                      )
-                    }
+                      );
+                      addRef.current?.focus(); // This button is about to go.
+                    }}
                   >
                     <span aria-hidden="true">✕</span>
                   </button>
@@ -157,7 +164,13 @@ export function RemindersSettings({ settings, busy, saving, onSave, children }: 
               value={newDate}
               onChange={(event) => setNewDate(event.target.value)}
             />
-            <button type="button" className="ph-btn" disabled={newDate === "" || full} onClick={addDate}>
+            <button
+              type="button"
+              className={canAdd ? "ph-btn" : "ph-btn ph-rem__idle"}
+              ref={addRef}
+              aria-disabled={!canAdd}
+              onClick={addDate}
+            >
               Add date
             </button>
           </div>
@@ -168,8 +181,8 @@ export function RemindersSettings({ settings, busy, saving, onSave, children }: 
       {children}
       <button
         type="button"
-        className="ph-btn ph-rem__primary"
-        disabled={!dirty || busy}
+        className={dirty && !busy ? "ph-btn ph-rem__primary" : "ph-btn ph-rem__idle"}
+        aria-disabled={!dirty || busy}
         onClick={() => void save()}
       >
         {saving ? "Saving…" : "Save settings"}

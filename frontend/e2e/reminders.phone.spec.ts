@@ -276,7 +276,7 @@ for (const [name, prepare] of [
   });
 }
 
-test("closed by default, above the routines, and looking asks for nothing", async ({ page }) => {
+test("closed by default, first in the routines, and looking asks for nothing", async ({ page }) => {
   await fakePush(page);
   const stub = new RemindersStub();
   await new ApiMode().install(page, "family", BASE);
@@ -285,9 +285,9 @@ test("closed by default, above the routines, and looking asks for nothing", asyn
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
   await expect(toggle(page)).toContainText("Off");
   await expect(turnOn(page)).toBeHidden();
-  const above = await toggle(page).boundingBox();
-  const below = await page.getByRole("dialog", { name: "Routines" }).boundingBox();
-  expect((above?.y ?? 0) + (above?.height ?? 0)).toBeLessThanOrEqual((below?.y ?? 0) + 1);
+  await expect(page.getByRole("dialog", { name: "Routines" }).locator(".routines__body > :first-child")).toHaveAccessibleName(
+    "Reminders",
+  );
   await toggle(page).tap();
   await expect(card(page)).toContainText("Reminders for Alex on this device");
   await expect(card(page)).toContainText("only the routine’s name");
@@ -528,6 +528,48 @@ test("someone who may not edit settings sees none", async ({ page }) => {
   await expect(turnOn(page)).toBeVisible();
   await expect(settings(page)).toHaveCount(0);
   await expect(card(page).locator("select, input")).toHaveCount(0);
+});
+
+test("the keyboard reaches the card, and a routines refresh leaves focus in it", async ({ page }) => {
+  await fakePush(page);
+  await openRoutines(page); // Fixture mode: it has routines to mark done.
+  await expect(toggle(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Close routines" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(toggle(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(turnOn(page)).toBeFocused();
+
+  // Clicked from a script, which moves no focus, as the five-minute refresh doesn't.
+  const press = (selector: string) => page.locator(selector).first().evaluate((el) => (el as HTMLElement).click());
+  const time = settings(page).getByLabel("Time on school days");
+  await time.focus();
+  await press(".rtn__done");
+  await expect(page.locator(".routines__undo-btn")).toBeEnabled();
+  await expect(time).toBeFocused();
+
+  const date = settings(page).locator('input[type="date"]');
+  await date.focus();
+  await press(".routines__undo-btn");
+  await expect(page.locator(".routines__undo-btn")).toHaveCount(0);
+  await page.waitForTimeout(300);
+  await expect(date).toBeFocused();
+});
+
+test("changing a date or saving keeps the keyboard's place", async ({ page }) => {
+  await fakePush(page);
+  await openCard(page);
+  const add = settings(page).getByRole("button", { name: "Add date" });
+  await settings(page).getByRole("button", { name: /^Remove / }).press("Enter");
+  await expect(add).toBeFocused();
+  await settings(page).locator('input[type="date"]').fill("2026-10-02");
+  await add.press("Enter");
+  await expect(settings(page).getByRole("button", { name: /^Remove .*Oct 2/ })).toBeVisible();
+  await expect(add).toBeFocused();
+  await save(page).press("Enter");
+  await expect(settings(page).getByText("Saved.")).toBeVisible();
+  await expect(save(page)).toBeFocused();
 });
 
 /* ------------------------------------------------------------- sample -- */

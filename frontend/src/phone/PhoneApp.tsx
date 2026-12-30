@@ -226,8 +226,13 @@ export function PhoneApp({
 
           {tab === "routines" ? (
             <div className="ph-panel ph-panel--routines">
-              <RemindersCard realm={realm} actorId={actorId} actor={members.get(actorId)} />
-              <RoutinesPanel routines={routines} members={members} today={today} onClose={toAsk} />
+              <RoutinesPanel
+                routines={routines}
+                members={members}
+                today={today}
+                onClose={toAsk}
+                lead={<RemindersCard realm={realm} actorId={actorId} actor={members.get(actorId)} />}
+              />
             </div>
           ) : null}
         </main>
