@@ -97,19 +97,17 @@ def _portion_plan(
         plan = plan_portions(recipe_servings, eaters, leftover_days, leftover_eaters)
     except ValueError as exc:
         raise InvalidRequest(str(exc)) from exc
-    lines = [
-        f"Wanted: {_count(plan.target_servings, 'portion', 'portions')}.",
-        f"Multiply the recipe by {plan.scale:g}.",
-        f"That makes {_count(plan.cooked_servings, 'portion', 'portions')} for "
-        f"{_count(eaters, 'person', 'people')} eating.",
-        f"Left over: {_count(plan.leftover_portions, 'portion', 'portions')}, which covers "
-        f"{_count(plan.leftover_days_covered, 'leftover day', 'leftover days')} for "
-        f"{_count(leftover_eaters, 'person', 'people')}.",
-    ]
-    if plan.cooked_servings < plan.target_servings:
-        # The scale is the *nearest* quarter, so it can land under what was asked for.
-        lines.append("Rounding to a quarter recipe makes this less than was wanted; say so.")
-    return "\n".join(lines)
+    return "\n".join(
+        [
+            f"Wanted: {_count(plan.target_servings, 'portion', 'portions')}.",
+            f"Multiply the recipe by {plan.scale:g}.",
+            f"That makes {_count(plan.cooked_servings, 'portion', 'portions')} for "
+            f"{_count(eaters, 'person', 'people')} eating.",
+            f"Left over: {_count(plan.leftover_portions, 'portion', 'portions')}, which covers "
+            f"{_count(plan.leftover_days_covered, 'leftover day', 'leftover days')} for "
+            f"{_count(leftover_eaters, 'person', 'people')}.",
+        ]
+    )
 
 
 def build(ctx: ToolContext) -> list[Any]:
