@@ -23,6 +23,17 @@ if TYPE_CHECKING:
 
 PeriodName = Literal["morning", "evening", "anytime"]
 
+TOOL_NAMES = frozenset(
+    {
+        "list_my_tasks",
+        "create_task_list",
+        "add_task",
+        "set_task_done",
+        "remove_task",
+        "delete_task_list",
+    }
+)
+
 # Static, like every block ahead of the cache breakpoint.
 PROMPT = """\
 ## Personal task lists
@@ -65,7 +76,9 @@ def _saved(ctx: ToolContext, tool: str, opened: OpenList, note: str) -> str:
 
 
 def _service(ctx: ToolContext) -> TaskService:
+    """The only way to a list from here, so also where the turn becomes personal."""
     assert ctx.tasks is not None  # `build_tools` offers none of this without it.
+    ctx.personal = True
     return ctx.tasks
 
 

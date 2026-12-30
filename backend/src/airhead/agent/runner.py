@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import Any
 
 from airhead.agent.prompt import build_system, typed_text, user_turn
+from airhead.agent.task_tools import TOOL_NAMES as TASK_TOOL_NAMES
 from airhead.agent.tools import (
     Confirmation,
     PendingConfirmation,
@@ -78,6 +79,8 @@ class TurnResult:
     pending: PendingConfirmation | None
     history: list[dict]
     usage: Usage
+    # A task tool was called: for the speaker's eyes only (docs/TASKS-CONTRACT.md).
+    personal: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +188,10 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
         history.append({"role": "assistant", "content": to_wire_content(message.content)})
         if getattr(message, "stop_reason", None) == "refusal":
             break
+        # The tools flag the context themselves, but a call the SDK rejects for its
+        # arguments never reaches one, and it still quotes what the person asked for.
+        if any(_is_task_call(block) for block in message.content):
+            ctx.personal = True
         response = runner.generate_tool_call_response()
         if response is not None:
             # Already a `BetaMessageParam` of plain dicts today, since every tool
@@ -197,6 +204,7 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
         pending=ctx.pending,
         history=history,
         usage=Usage(*totals),
+        personal=ctx.personal,
     )
     # Event titles are household PII (PRD §13) — ids and tool names only.
     log.info(
@@ -212,6 +220,10 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
         },
     )
     return result
+
+
+def _is_task_call(block: Any) -> bool:
+    return getattr(block, "type", None) == "tool_use" and block.name in TASK_TOOL_NAMES
 
 
 def _tool_runner(client: Any, **kwargs: Any) -> Any:
