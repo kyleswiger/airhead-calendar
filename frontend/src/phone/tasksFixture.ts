@@ -79,8 +79,10 @@ function mayOpen(actorId: string, list: StoredList): boolean {
   return list.ownerMemberId === actorId || (isAdult(actorId) && list.adultsCanSee);
 }
 
-function mayChangeSharing(actorId: string, ownerId: string): boolean {
-  return isAdult(ownerId) ? ownerId === actorId : isAdult(actorId);
+/** An adult hides a child's list; only the child can share it again. */
+function mayChangeSharing(actorId: string, list: StoredList): boolean {
+  const own = list.ownerMemberId === actorId;
+  return isAdult(list.ownerMemberId) ? own : isAdult(actorId) || (own && !list.adultsCanSee);
 }
 
 function open(actorId: string, listId: string): StoredList {
@@ -103,7 +105,7 @@ function out(actorId: string, list: StoredList): TaskList {
     name: list.name,
     period: list.period,
     adultsCanSee: list.adultsCanSee,
-    canChangeSharing: mayChangeSharing(actorId, list.ownerMemberId),
+    canChangeSharing: mayChangeSharing(actorId, list),
     items: list.items.map(({ itemId, title, doneOn }) => ({ itemId, title, done: doneOn === today })),
   };
 }
@@ -148,7 +150,7 @@ export function fixturePatchList(actorId: string, listId: string, patch: TaskLis
   if (
     patch.adultsCanSee !== undefined &&
     patch.adultsCanSee !== list.adultsCanSee &&
-    !mayChangeSharing(actorId, list.ownerMemberId)
+    !mayChangeSharing(actorId, list)
   ) {
     throw new ApiError("You can't change who sees this list.", "forbidden", 403);
   }

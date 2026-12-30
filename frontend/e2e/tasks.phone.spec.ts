@@ -98,11 +98,12 @@ test("a child sees only their own, and is told who else can open each", async ({
   await expect(panel(page).locator(".ph-tasks__name")).toHaveText(["Morning", "Secret club", "Bedtime"]);
   await expect(card(page, "Morning").locator(".ph-tasks__meta")).toHaveText("Morning · 1 of 3 done · Adults can open it");
   await expect(card(page, "Secret club").locator(".ph-tasks__meta")).toHaveText("Anytime · 0 of 1 done · Only you");
-  // A child does not decide that.
-  await button(page, "Edit Secret club").tap();
-  await expect(card(page, "Secret club").getByRole("button", { name: "Delete list" })).toBeVisible();
-  await expect(card(page, "Secret club").getByRole("checkbox")).toHaveCount(0);
+  // Hiding a list is not a child's to do.
+  await button(page, "Edit Morning").tap();
+  await expect(card(page, "Morning").getByRole("button", { name: "Delete list" })).toBeVisible();
+  await expect(card(page, "Morning").getByRole("checkbox")).toHaveCount(0);
   await expect(button(page, "Hide from adults")).toHaveCount(0);
+  await expect(button(page, "Share with adults again")).toHaveCount(0);
 });
 
 test("one tap ticks, one tap unticks", async ({ page }) => {
@@ -226,15 +227,29 @@ test("editing: rename, reorder, remove, and an emptied field goes back", async (
   await expect(titles(page, "Weekdays")).toHaveText(["Start the dishwasher"]);
 });
 
-test("hiding a child's list from adults asks first, then takes it away", async ({ page }) => {
+test("an adult hides a child's list, and the child shares it again", async ({ page }) => {
   await openAs(page, "Alex");
   await button(page, "Edit Bedtime").tap();
   const bedtime = card(page, "Bedtime");
   await bedtime.getByRole("button", { name: "Hide from adults" }).tap();
-  await expect(bedtime).toContainText("Only Riley will be able to open “Bedtime”. No adult can undo this.");
+  await expect(bedtime).toContainText("Adults will stop seeing “Bedtime”. Riley can share it again.");
   await bedtime.getByRole("button", { name: "Hide it" }).tap();
   await expect(bedtime).toHaveCount(0);
   await expect(card(page, "Morning")).toBeVisible();
+
+  await actingAs(page).tap(); // Sam: hidden from every adult, not just the one who did it
+  await expect(card(page, "Evening reset")).toBeVisible();
+  await expect(bedtime).toHaveCount(0);
+  await actingAs(page).tap(); // Riley
+  await expect(bedtime.locator(".ph-tasks__meta")).toContainText("Only you");
+  await button(page, "Edit Bedtime").tap();
+  const share = bedtime.getByRole("button", { name: "Share with adults again" });
+  expect((await box(share)).height).toBeGreaterThanOrEqual(44);
+  await share.tap();
+  await expect(share).toHaveCount(0);
+  await expect(bedtime.locator(".ph-tasks__meta")).toContainText("Adults can open it");
+  await actingAs(page).tap(); // Alex
+  await expect(bedtime).toBeVisible();
 });
 
 test("the kiosk shell has no lists", async ({ page }) => {
@@ -460,4 +475,46 @@ test("no connection: it says so and tries again on request", async ({ page }) =>
   await button(page, "Try again").tap();
   await expect(plants(page)).toBeVisible();
   await expect(alert(page)).toHaveCount(0);
+});
+
+/* --------------------------------------------------------------- chat -- */
+
+async function ask(page: Page, text: string): Promise<void> {
+  await page.locator("#ph-chat-input").fill(text);
+  await page.getByRole("button", { name: "Send", exact: true }).tap();
+}
+
+test("the agent changes a list: the chat says Lists updated, once, and the calendar is left alone", async ({ page, agent }) => {
+  const tasks = new TaskApi();
+  const api = await tasks.install(page);
+  await page.goto("/");
+  await expect(page.locator(".ph-glance__rows, .ph-glance__note").first()).toBeAttached();
+  const agendaCalls = api.count("GET", "/agenda");
+  agent.reply({
+    reply: "Added two tasks.",
+    actions: [
+      { tool: "add_task", status: "ok", detail: "tl_1" },
+      { tool: "add_task", status: "ok", detail: "tl_1" },
+    ],
+  });
+  await ask(page, "add feed the cat and find keys to my list");
+  await expect(page.locator(".ph-change")).toHaveText(["✓ Lists updated"]);
+  await expect(page.getByText("Calendar updated")).toHaveCount(0);
+  expect(api.count("GET", "/agenda")).toBe(agendaCalls);
+  expect(tasks.calls).toEqual([]);
+});
+
+test("Lists is already open when the agent's change lands: it shows", async ({ page, agent }) => {
+  const tasks = new TaskApi();
+  await tasks.install(page);
+  await page.goto("/");
+  const hold = deferred();
+  agent.reply({ reply: "Ticked.", actions: [{ tool: "set_task_done", status: "ok", detail: "tl_1" }] }, { hold: hold.promise });
+  await ask(page, "I watered the plants");
+  await listsTab(page).tap();
+  await expect(plants(page)).toHaveAttribute("aria-checked", "false");
+  tasks.items = tasks.items.map((i) => (i.itemId === "ti_1" ? { ...i, done: true } : i));
+  hold.release();
+  await expect(plants(page)).toHaveAttribute("aria-checked", "true");
+  expect(tasks.calls).toEqual(["GET ", "GET "]);
 });

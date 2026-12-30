@@ -247,13 +247,33 @@ def test_adults_see_a_childs_shared_list_and_siblings_do_not(world: World) -> No
     assert listed("mem_casey") == []
 
 
-def test_an_adult_no_longer_sees_a_childs_list_once_it_is_not_shared(world: World) -> None:
+def test_an_adult_hides_a_childs_list_and_the_child_shares_it_again(world: World) -> None:
     made = make("mem_riley")
-    status, hidden = call("PATCH", f"/{made['listId']}", {"adultsCanSee": False})
+    path = f"/{made['listId']}"
+    status, hidden = call("PATCH", path, {"adultsCanSee": False})
     assert (status, hidden["adultsCanSee"]) == (200, False)
     assert listed("mem_alex") == [] and listed("mem_sam") == []
+    # No adult can take the privacy back.
+    assert call("PATCH", path, {"adultsCanSee": True})[0] == 404
     (still,) = listed("mem_riley")
-    assert (still["adultsCanSee"], still["canChangeSharing"]) == (False, False)
+    assert (still["adultsCanSee"], still["canChangeSharing"]) == (False, True)
+
+    status, shared = call("PATCH", path, {"adultsCanSee": True}, member="mem_riley")
+    assert (status, shared) == (200, made)
+    assert shared["canChangeSharing"] is False
+    for adult in ("mem_alex", "mem_sam"):
+        assert listed(adult) == [{**made, "canChangeSharing": True}]
+    # Sharing again was the child's to do; hiding still is not.
+    assert call("PATCH", path, {"adultsCanSee": False}, member="mem_riley")[0] == 403
+    assert listed("mem_riley") == [made]
+
+
+def test_a_sibling_cannot_share_a_hidden_list(world: World) -> None:
+    made = make("mem_riley")
+    path = f"/{made['listId']}"
+    call("PATCH", path, {"adultsCanSee": False})
+    assert call("PATCH", path, {"adultsCanSee": True}, member="mem_casey")[0] == 404
+    assert listed("mem_alex") == []
 
 
 @pytest.mark.parametrize(

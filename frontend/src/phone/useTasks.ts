@@ -250,9 +250,10 @@ export type TasksState = TasksSnapshot &
 /**
  * Lives in the shell, not the tab, so a tick on its way survives a tab switch.
  * It asks the server only while `active`: on opening the tab, when the day
- * turns (`today`), and when the phone wakes up.
+ * turns (`today`), when an agent turn asked for on Ask ends while Lists is up
+ * (`agentBusy`: it may have changed a list), and when the phone wakes up.
  */
-export function useTasks(actorId: string, active: boolean, today: string): TasksState {
+export function useTasks(actorId: string, active: boolean, today: string, agentBusy: boolean): TasksState {
   const [store] = useState(() => new TaskStore(actorId));
   const snapshot = useSyncExternalStore(store.subscribe, store.snapshot);
 
@@ -269,7 +270,7 @@ export function useTasks(actorId: string, active: boolean, today: string): Tasks
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [store, active, today]);
+  }, [store, active, today, agentBusy]);
 
   const { load, tick, addItem, patchItem, removeItem, patchList, createList, deleteList, clearError } = store;
   return { ...snapshot, load, tick, addItem, patchItem, removeItem, patchList, createList, deleteList, clearError };
