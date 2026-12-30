@@ -105,14 +105,15 @@ Runs every 15 minutes (EventBridge). For the family household:
    at all, skip it and write no marker, so a device that subscribes later still gets it.
    Otherwise write the marker (conditional: it must not exist), then send to every
    subscription of every recipient.
-5. Return counts only: `{"due", "sent", "failed", "dropped", "skipped"}`.
+5. Return counts only: `{"due", "sent", "failed", "dropped", "skipped", "errors"}`.
 
 An overdue routine is reminded once, for its due date. Snoozing or completing it moves
 `due_on`, and the new date gets its own reminder. Markers never expire, so pausing a
 routine or switching reminders off for months cannot cause a second one. A database error
 on one routine's marker skips that routine, unsent, and the run carries on with the next.
 
-`due` and `skipped` count routines; `sent`, `failed` and `dropped` count devices. The job
+`due`, `skipped` and `errors` (routines whose marker could not be written) count routines;
+`sent`, `failed` and `dropped` count devices. The job
 does not start a routine with under 35 seconds of its time left; the next run takes it.
 
 The same handler takes `{"test": {"memberId", "subscriptionId"}}` (async invoke from the
