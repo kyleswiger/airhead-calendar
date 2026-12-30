@@ -37,7 +37,11 @@ Family realm only. The public demo has no route, no agent tool and no tab.
    passes through an agent turn is stored in the household's turn log for 90 days, like any
    other tool result. A turn in which any task tool ran, reads included, is marked personal
    when it is stored: `GET /api/agent/turns` returns it only to the member who made it,
-   adults included, and it is never replayed into another member's conversation. The
+   adults included, and it is never replayed into another member's conversation. A task
+   call refused for bad arguments counts, and so does every later turn of the same
+   conversation, because a reply can quote a list without calling a tool. Turns made before
+   the first task call keep the usual visibility: someone who types list items and is first
+   asked a question back has left that one message where adults can read it. The
    maintainer's admin tools can still read the log.
 
 ## Limits
