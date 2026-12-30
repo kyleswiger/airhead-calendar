@@ -15,6 +15,7 @@ import type { AgendaState } from "../hooks/useAgenda";
 import type { AgentChat } from "../hooks/useAgentChat";
 import type { RoutinesState } from "../hooks/useRoutines";
 import type { MemberIndex } from "../lib/agenda";
+import type { MealsState } from "../meals/useMeals";
 import type { ImportConfig, Member } from "../types";
 import type { ImportItem } from "./importJobs";
 
@@ -38,6 +39,8 @@ export interface PhoneAppProps {
   members: MemberIndex;
   chat: AgentChat;
   routines: RoutinesState;
+  /** Holds nothing, and asks for nothing, where `mealsPolicy.ts` says no. */
+  dinners: MealsState;
   onCompleteRoutine: (routineId: string) => void;
 }
 

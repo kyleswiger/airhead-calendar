@@ -9,6 +9,7 @@ import { FeedbackSheet } from "./FeedbackSheet";
 import { findImport, forgetImports, settle, useImports } from "./importJobs";
 import { importAllowed, importOffered } from "./importPolicy";
 import { ImportReview } from "./ImportReview";
+import { MealSheet } from "./MealSheet";
 import { PhoneAgenda } from "./PhoneAgenda";
 import { PhoneChat } from "./PhoneChat";
 import { PhoneHeader } from "./PhoneHeader";
@@ -66,6 +67,7 @@ export function PhoneApp({
   members,
   chat,
   routines,
+  dinners,
   onCompleteRoutine,
 }: PhoneAppProps) {
   // The root font scale is what makes reused kiosk components phone-sized; it
@@ -126,7 +128,23 @@ export function PhoneApp({
     shellRef.current?.querySelector<HTMLElement>(`[data-import="${CSS.escape(reviewed.current)}"]`)?.focus();
     reviewed.current = null;
   }, [reviewKey]);
-  const covered = feedbackOpen || review !== undefined;
+
+  // So does the dinner sheet. Everybody sees the plan; adults change it, and
+  // the server holds that line too.
+  const [dinnerDate, setDinnerDate] = useState<string | null>(null);
+  const dinnerEdited = useRef<string | null>(null);
+  const openDinner = useCallback((date: string) => {
+    dinnerEdited.current = date;
+    setDinnerDate(date);
+  }, []);
+  const closeDinner = useCallback(() => setDinnerDate(null), []);
+  const mayPlanDinner = members.get(actorId)?.role === "adult";
+  useEffect(() => {
+    if (dinnerDate !== null || dinnerEdited.current === null) return;
+    shellRef.current?.querySelector<HTMLElement>(`[data-dinner="${CSS.escape(dinnerEdited.current)}"]`)?.focus();
+    dinnerEdited.current = null;
+  }, [dinnerDate]);
+  const covered = feedbackOpen || review !== undefined || dinnerDate !== null;
 
   const exit = useCallback(() => {
     forgetFeedbackNotes();
@@ -175,7 +193,14 @@ export function PhoneApp({
           </div>
 
           <div className="ph-panel ph-panel--agenda" hidden={tab !== "agenda"}>
-            <PhoneAgenda agenda={agenda} members={members} today={today} onCompleteRoutine={onCompleteRoutine} />
+            <PhoneAgenda
+              agenda={agenda}
+              members={members}
+              today={today}
+              onCompleteRoutine={onCompleteRoutine}
+              dinners={dinners}
+              {...(mayPlanDinner ? { onEditDinner: openDinner } : {})}
+            />
           </div>
 
           {tab === "routines" ? (
@@ -194,6 +219,7 @@ export function PhoneApp({
       {review !== undefined ? (
         <ImportReview key={review.key} item={review} members={members} actorId={actorId} onClose={closeReview} />
       ) : null}
+      {dinnerDate !== null ? <MealSheet date={dinnerDate} dinners={dinners} onClose={closeDinner} /> : null}
     </div>
   );
 }
