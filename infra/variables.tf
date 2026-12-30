@@ -235,6 +235,28 @@ variable "triage_max_tokens" {
   }
 }
 
+variable "vapid_public_key" {
+  description = "Public half of the Web Push (VAPID) key pair for routine reminders (reminders.tf): the uncompressed P-256 point in unpadded base64url, 87 characters. Not a secret, browsers are given it. Empty = reminders stay off. Replacing it invalidates every device that has turned reminders on."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.vapid_public_key == "" || can(regex("^B[A-Za-z0-9_-]{86}$", var.vapid_public_key))
+    error_message = "vapid_public_key must be empty or an uncompressed P-256 point in unpadded base64url: 87 characters, starting with B."
+  }
+}
+
+variable "vapid_private_key_param" {
+  description = "Name of the SSM SecureString holding the private half (base64url, 32 bytes). Created by hand with `aws ssm put-parameter`, never by Terraform, so the key is never in state."
+  type        = string
+  default     = "/airhead/reminders/vapid-private-key"
+
+  validation {
+    condition     = can(regex("^/[A-Za-z0-9_./-]+$", var.vapid_private_key_param))
+    error_message = "vapid_private_key_param must be a full parameter name starting with / (the IAM grant is built from it)."
+  }
+}
+
 variable "agent_model" {
   description = "Bedrock model id for the conversational agent, invoked through the legacy bedrock-runtime InvokeModel path (this account is not onboarded to bedrock-mantle, and Opus 5 is sales-gated). This is the `us.` cross-region inference profile id, not the bare foundation-model id. Changing it means also changing the ARN pair in iam.tf's agent_bedrock policy."
   type        = string

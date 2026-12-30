@@ -73,7 +73,7 @@ resource "aws_lambda_function" "api" {
   # (RDS, ElastiCache), give THAT function a VPC. Not this one.
 
   environment {
-    variables = {
+    variables = merge({
       # Names are the contract with airhead.api.deps.Settings.
       AIRHEAD_TABLE        = aws_dynamodb_table.airhead.name
       AIRHEAD_HOUSEHOLD_ID = var.household_id
@@ -106,7 +106,7 @@ resource "aws_lambda_function" "api" {
       # that triage.tf has been applied, which deploy.yml checks before updating
       # the triage function.
       AIRHEAD_TRIAGE_FUNCTION = aws_lambda_function.triage.function_name
-    }
+    }, local.reminders_api_env)
   }
 
   # JSON so CloudWatch Logs Insights can filter on fields instead of regexing

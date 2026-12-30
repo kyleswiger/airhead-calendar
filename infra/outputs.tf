@@ -84,3 +84,8 @@ output "triage_function_name" {
   description = "Name of the feedback triage Lambda (invoked by the feedback topic and a daily schedule)."
   value       = aws_lambda_function.triage.function_name
 }
+
+output "reminders_function_name" {
+  description = "Name of the routine reminders Lambda (invoked every 15 minutes, and by the api function for a test push)."
+  value       = aws_lambda_function.reminders.function_name
+}

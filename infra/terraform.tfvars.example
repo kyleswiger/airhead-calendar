@@ -16,3 +16,8 @@ subdomain = "airhead"
 # feedback_email = "you@example.com"
 # The recipient's roster member id, so the agent knows them by name.
 # feedback_owner_member_id = "mem_alex"
+
+# Routine reminders (docs/REMINDERS-CONTRACT.md). Optional; empty = off.
+# The public half of the VAPID key pair (base64url, 87 characters). The private half
+# goes in SSM by hand, never here - see infra/reminders.tf.
+# vapid_public_key = "B..."
