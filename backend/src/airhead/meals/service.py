@@ -107,12 +107,17 @@ def _ensure_may_write(actor: Member) -> None:
         raise Forbidden("Only an adult can change the meal plan.")
 
 
+def _clean(text: str) -> str:
+    # Half an emoji, cut by a length limit, is a lone surrogate, which no store can encode.
+    return text.encode("utf-8", "replace").decode().strip()
+
+
 def _checked(meal: Meal) -> Meal:
-    """The meal as it is stored: trimmed, or refused. Messages never quote its text."""
-    title = meal.title.strip()
+    """The meal as it is stored: cleaned, or refused. Messages never quote its text."""
+    title = _clean(meal.title)
     if not 1 <= len(title) <= MAX_TITLE:
         raise InvalidRequest(f"`title` must be 1 to {MAX_TITLE} characters.")
-    note = (meal.note or "").strip() or None
+    note = _clean(meal.note or "") or None
     if note is not None and len(note) > MAX_NOTE:
         raise InvalidRequest(f"`note` must be at most {MAX_NOTE} characters.")
     if meal.servings is not None and not 1 <= meal.servings <= MAX_SERVINGS:
