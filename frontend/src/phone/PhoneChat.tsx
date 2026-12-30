@@ -12,8 +12,8 @@ import {
 
 import { ConfirmGate } from "../components/ConfirmGate";
 import type { ChatEntry } from "../hooks/useAgentChat";
-import { isApplied, isNoteSent, startedImport } from "../lib/agent";
-import { ChangeSummary, NoteSent } from "./ChangeSummary";
+import { isApplied, isListChange, isNoteSent, startedImport } from "../lib/agent";
+import { ChangeSummary, ListsUpdated, NoteSent } from "./ChangeSummary";
 import { recordEvent } from "./chatRecords";
 import type { PhoneChatProps } from "./contract";
 import { AgentImportCard, ImportBanner, ImportCard } from "./ImportCard";
@@ -348,9 +348,10 @@ export function PhoneChat({ chat, actor, actorId, members, intro, active, keyboa
         </div>
       );
     }
+    const firstListChange = entry.actions.findIndex(isListChange);
     const done = entry.actions
       .map((action, index) => ({ action, index }))
-      .filter(({ action }) => isApplied(action) || isNoteSent(action));
+      .filter(({ action, index }) => isApplied(action) || isNoteSent(action) || index === firstListChange);
     return (
       <div key={entry.id} className="ph-chat__turn">
         <div className="ph-bubble ph-bubble--agent">
@@ -361,6 +362,8 @@ export function PhoneChat({ chat, actor, actorId, members, intro, active, keyboa
             {done.map(({ action, index }) =>
               isNoteSent(action) ? (
                 <NoteSent key={index} />
+              ) : isListChange(action) ? (
+                <ListsUpdated key={index} />
               ) : (
                 <ChangeSummary
                   key={index}

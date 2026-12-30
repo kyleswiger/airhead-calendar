@@ -88,7 +88,7 @@ export function PhoneApp({
   // `?tab=tasks` where there are no lists (the public demo) opens on Ask.
   const listsAllowed = tasksAllowed(realm, usingFixture);
   const tab = openTab === "tasks" && !listsAllowed ? "ask" : openTab;
-  const tasks = useTasks(actorId, tab === "tasks", today);
+  const tasks = useTasks(actorId, tab === "tasks", today, chat.busy);
   const setTab = useCallback((next: PhoneTab) => {
     setTabState(next);
     rememberTab(next);

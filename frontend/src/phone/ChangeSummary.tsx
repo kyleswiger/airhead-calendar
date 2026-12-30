@@ -79,6 +79,16 @@ export function NoteSent() {
   );
 }
 
+/** Changes to the speaker's task lists: one line for the turn, however many there were. */
+export function ListsUpdated() {
+  return (
+    <p className="ph-change ph-change--plain">
+      <span aria-hidden="true">✓ </span>
+      Lists updated
+    </p>
+  );
+}
+
 function Card({
   verb,
   row,

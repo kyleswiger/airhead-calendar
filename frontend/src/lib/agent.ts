@@ -30,7 +30,16 @@ const NOTE_TOOL = "send_feedback";
 /** Starts reading a shared calendar. It only proposes events; nothing is written until a person approves. */
 const IMPORT_TOOL = "start_import";
 
-const NOT_CALENDAR_WRITES: ReadonlySet<string> = new Set([...READ_TOOLS, NOTE_TOOL, IMPORT_TOOL]);
+/** Changes to the speaker's own task lists, which are never on the calendar (docs/TASKS-CONTRACT.md). */
+const LIST_TOOLS: ReadonlySet<string> = new Set([
+  "create_task_list",
+  "add_task",
+  "set_task_done",
+  "remove_task",
+  "delete_task_list",
+]);
+
+const NOT_CALENDAR_WRITES: ReadonlySet<string> = new Set([...READ_TOOLS, ...LIST_TOOLS, NOTE_TOOL, IMPORT_TOOL]);
 
 /** The server's own word that the write landed. */
 export function isApplied(action: AgentAction): boolean {
@@ -40,6 +49,11 @@ export function isApplied(action: AgentAction): boolean {
 /** The server's own word that a note to the maintainer was stored. */
 export function isNoteSent(action: AgentAction): boolean {
   return action.status === "ok" && action.tool === NOTE_TOOL;
+}
+
+/** The server's own word that one of the speaker's task lists changed. */
+export function isListChange(action: AgentAction): boolean {
+  return action.status === "ok" && LIST_TOOLS.has(action.tool);
 }
 
 /** The id of the calendar import this action started, or null if it did not start one. */
