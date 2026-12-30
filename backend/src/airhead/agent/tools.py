@@ -1228,7 +1228,13 @@ def settle_confirmation(ctx: ToolContext) -> ToolOutcome | None:
             args.get("category"),
         ),
     }
-    if "event_id" not in args and "routine_id" not in args:
+    if ctx.tasks is not None:
+        from airhead.agent import task_tools
+
+        replays["delete_task_list"] = lambda: task_tools.delete_task_list_gated(
+            ctx, str(args["list_id"])
+        )
+    if "event_id" not in args and "routine_id" not in args and "list_id" not in args:
         # A pending row persisted before args were stored loads back with
         # args={} — nothing safe to replay. Fall back to the legacy path (do
         # not settle), so the model's re-issue can still carry the write.
