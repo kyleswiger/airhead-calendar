@@ -98,8 +98,8 @@ resource "aws_iam_role_policy" "api_dynamodb" {
 
 # The api role has no bedrock:InvokeModel, no ssm:GetParameter, and no kms:Decrypt.
 # It needs none of them: model access belongs to the agent role and OAuth refresh
-# tokens belong to the sync role. Grant those on the role that uses them, never here
-# for convenience.
+# tokens belong to the sync role. The push signing key belongs to the reminders role
+# (reminders.tf). Grant those on the role that uses them, never here for convenience.
 
 # --- M2: agent ---------------------------------------------------------------
 
