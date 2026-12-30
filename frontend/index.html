@@ -23,6 +23,52 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   </head>
   <body>
+    <!--
+      The color theme, before first paint. Not in <head>: here the script waits for the stylesheet
+      above it, so the browser-bar color can be read from src/theme/themes.css, the one place it is
+      defined. The rule is the one in src/theme/theme.ts, and phone() repeats src/lib/surface.ts step
+      by step (its storage writes too, because one that fails changes the answer). Keep them alike.
+    -->
+    <script>
+      (function () {
+        var THEMES = ["dark", "light", "midnight", "forest", "sand"];
+        var root = document.documentElement;
+        var query = new URLSearchParams(window.location.search);
+
+        function phone() {
+          var pin = null;
+          try {
+            var param = query.get("surface");
+            if (param === "auto") {
+              window.localStorage.removeItem("airhead.surface");
+            } else if (param === "phone" || param === "kiosk") {
+              window.localStorage.setItem("airhead.surface", param);
+              pin = param;
+            } else {
+              pin = window.localStorage.getItem("airhead.surface");
+            }
+          } catch (e) {
+            pin = null;
+          }
+          if (pin === "phone" || pin === "kiosk") return pin === "phone";
+          var shortSide = Math.min(window.screen.width, window.screen.height);
+          if (shortSide > 0 && shortSide <= 500) return true;
+          return window.matchMedia("not all and (min-width: 900px)").matches;
+        }
+
+        var theme = query.get("theme");
+        if (THEMES.indexOf(theme) === -1) {
+          try {
+            theme = phone() ? window.localStorage.getItem("airhead.theme") : null;
+          } catch (e) {
+            theme = null;
+          }
+        }
+        root.dataset.theme = THEMES.indexOf(theme) === -1 ? "dark" : theme;
+        var bar = getComputedStyle(root).getPropertyValue("--theme-bar").trim();
+        if (bar !== "") document.querySelector('meta[name="theme-color"]').setAttribute("content", bar);
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
