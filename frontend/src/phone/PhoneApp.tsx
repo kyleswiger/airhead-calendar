@@ -13,6 +13,7 @@ import { PhoneAgenda } from "./PhoneAgenda";
 import { PhoneChat } from "./PhoneChat";
 import { PhoneHeader } from "./PhoneHeader";
 import { PhoneTabs } from "./PhoneTabs";
+import { RemindersCard } from "./RemindersCard";
 import { TodayGlance } from "./TodayGlance";
 import { useKeyboardViewport } from "./useKeyboardViewport";
 import { voiceAllowed } from "./voicePolicy";
@@ -180,6 +181,7 @@ export function PhoneApp({
 
           {tab === "routines" ? (
             <div className="ph-panel ph-panel--routines">
+              <RemindersCard realm={realm} actorId={actorId} actor={members.get(actorId)} />
               <RoutinesPanel routines={routines} members={members} today={today} onClose={toAsk} />
             </div>
           ) : null}
