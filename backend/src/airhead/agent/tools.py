@@ -138,6 +138,9 @@ class ToolContext:
     typed: tuple[str, ...] = ()
     outcomes: list[ToolOutcome] = field(default_factory=list)
     pending: PendingConfirmation | None = None
+    # A task tool ran, so this turn may quote the speaker's lists: the turn log shows it
+    # to nobody else (docs/TASKS-CONTRACT.md, rules 2 and 3).
+    personal: bool = False
     # Call ids whose gate answer has already been acted on this turn, mapped to
     # the outcome that was recorded — the double-execution guard. A model that
     # re-issues a settled call gets a tool result describing what actually

@@ -7,7 +7,7 @@ import {
 } from "react";
 
 import type { AgentChat } from "../hooks/useAgentChat";
-import { isApplied, isListChange } from "../lib/agent";
+import { isApplied, isListChange, isMealChange } from "../lib/agent";
 import type { Member } from "../types";
 import { ConfirmGate } from "./ConfirmGate";
 import { MemberTag } from "./MemberTag";
@@ -157,6 +157,9 @@ export function ChatPanel({ chat, actor, actorId, onClose }: ChatPanelProps) {
                     <p className="bubble__applied">✓ Calendar updated</p>
                   ) : null}
                   {entry.actions.some(isListChange) ? <p className="bubble__applied">✓ Lists updated</p> : null}
+                  {entry.actions.some(isMealChange) ? (
+                    <p className="bubble__applied">✓ Dinner plan updated</p>
+                  ) : null}
                 </div>
               ) : entry.role === "error" ? (
                 <div key={entry.id} className="bubble bubble--error">

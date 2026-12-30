@@ -100,6 +100,28 @@ def test_without_the_service_there_are_no_tools(world: World) -> None:
     without, _ = world.tools(ALEX, tasks=False)
     with_them, _ = world.tools(ALEX)
     assert list(with_them) == [*without, *NAMES]
+    # What the runner matches a rejected call against.
+    assert set(NAMES) == task_tools.TOOL_NAMES
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_every_task_tool_makes_the_turn_personal(world: World, name: str) -> None:
+    made = world.make(ALEX, "Morning", "Feed the cat")
+    given = {
+        "name": "Evening",
+        "period": "evening",
+        "items": [],
+        "list_id": made.list_id,
+        "item_id": made.items[0].item_id,
+        "title": "Find keys",
+        "done": True,
+    }
+    tools, ctx = world.tools(ALEX)
+    tools["list_members"].call({})
+    assert ctx.personal is False
+    wanted = tools[name].to_dict()["input_schema"].get("properties", {})
+    tools[name].call({k: v for k, v in given.items() if k in wanted})
+    assert ctx.personal is True
 
 
 def test_the_section_is_there_exactly_when_the_tools_are() -> None:

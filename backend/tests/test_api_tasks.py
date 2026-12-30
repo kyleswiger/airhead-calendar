@@ -10,10 +10,11 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from anthropic.lib.tools import ToolError
 
 from airhead.agent import task_tools
 from airhead.api import deps
@@ -21,8 +22,9 @@ from airhead.api import tasks as tasks_api
 from airhead.api.app import app
 from airhead.handler import handler
 from airhead.repo.tasks import DynamoTaskRepo, SqliteTaskRepo
-from airhead.repo.turns import SqliteTurnRepo
+from airhead.repo.turns import DynamoTurnRepo, SqliteTurnRepo, TurnRepo
 from airhead.tasks.types import MAX_ITEMS_PER_LIST, MAX_LISTS_PER_OWNER
+from conftest import TEST_TABLE
 from fakes import HOUSEHOLD, RILEY, ROSTER, TZ
 from test_agent_runner import FakeClient, FakeMessage, ToolUse, calls, says
 
@@ -568,3 +570,154 @@ def test_the_backend_follows_the_settings(world: World, monkeypatch: pytest.Monk
     tasks_api.get_task_repo.cache_clear()
     repo = tasks_api.get_task_repo()
     assert isinstance(repo, DynamoTaskRepo) and repo.table_name == "some-table"
+
+
+# --- the turn log: a turn about a list is its member's alone -------------------
+
+
+@pytest.fixture(params=["sqlite", "dynamo"])
+def turn_log(request: pytest.FixtureRequest, world: World) -> TurnRepo:
+    """The turn log on each backend, behind the same routes."""
+    if request.param == "dynamo":
+        resource = request.getfixturevalue("dynamo_resource")
+        repo = DynamoTurnRepo(TEST_TABLE, resource=resource, clock=lambda: NOW)
+        app.dependency_overrides[deps.get_turn_repo] = lambda: repo
+    return app.dependency_overrides[deps.get_turn_repo]()
+
+
+def log_of(member: str) -> list[dict[str, Any]]:
+    status, payload = call("GET", "/api/agent/turns", base="/family", member=member)
+    assert status == 200
+    return payload["turns"]
+
+
+def ask_to_delete(world: World, member: str, list_id: str) -> tuple[FakeClient, Any]:
+    """A read, a gated delete and a reply that names everything."""
+    client = world.model(
+        [
+            calls("list_my_tasks"),
+            calls("delete_task_list", list_id=list_id),
+            says("SECRETLIST has SECRETITEM on it. Delete it?"),
+        ],
+        [says("SECRETLIST stays.")],
+        [says("It had SECRETITEM on it.")],
+    )
+    return client, turn(world, client, "/family", member, message="Delete my SECRETLIST list")
+
+
+@pytest.mark.parametrize(
+    ("owner", "others"),
+    [("mem_alex", ("mem_sam", "mem_riley")), ("mem_riley", ("mem_alex", "mem_sam", "mem_casey"))],
+)
+def test_the_turn_log_shows_a_list_only_to_its_owner(
+    world: World, turn_log: TurnRepo, owner: str, others: tuple[str, ...]
+) -> None:
+    made = make(owner, name="SECRETLIST", items=["SECRETITEM"])
+    # Hidden from the adults: by the owner, or for a child by a parent.
+    status, _ = call("PATCH", f"/{made['listId']}", {"adultsCanSee": False})
+    assert status == 200
+    _, asked = ask_to_delete(world, owner, made["listId"])
+    assert "SECRETLIST" in asked["pendingConfirmation"]["summary"]
+
+    for other in others:
+        assert listed(other) == []
+        assert log_of(other) == []
+    (own,) = log_of(owner)
+    assert own["message"] == "Delete my SECRETLIST list"
+    assert own["pendingConfirmation"] == asked["pendingConfirmation"]
+
+
+def test_a_read_alone_makes_a_turn_personal(world: World, turn_log: TurnRepo) -> None:
+    make("mem_alex", name="SECRETLIST")
+    client = world.model([calls("list_my_tasks"), says("You have SECRETLIST.")])
+    assert turn(world, client, "/family", "mem_alex")["actions"] == []
+    assert log_of("mem_sam") == []
+    assert [t["reply"] for t in log_of("mem_alex")] == ["You have SECRETLIST."]
+
+
+class Forgiving:
+    """A tool as the SDK's runner calls it: anything it raises is an error result."""
+
+    def __init__(self, tool: Any) -> None:
+        self.name, self._tool = tool.name, tool
+
+    def call(self, arguments: Any) -> Any:
+        try:
+            return self._tool.call(arguments)
+        except ValueError as exc:
+            raise ToolError(repr(exc)) from exc
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("add_task", {"title": "SECRETITEM"}),  # no list_id: the tool body never runs
+        ("create_task_list", {"name": "SECRETLIST", "period": "noon", "items": []}),
+        ("add_task", {"list_id": "tl_none", "title": "SECRETITEM"}),
+    ],
+)
+def test_a_task_call_that_failed_is_personal_too(
+    world: World, turn_log: TurnRepo, tool: str, args: dict[str, Any]
+) -> None:
+    client = world.model(
+        [FakeMessage([ToolUse(tool, args)], stop_reason="tool_use"), says("SECRET did not work.")]
+    )
+    start = client.beta.messages.tool_runner
+    client.beta.messages.tool_runner = lambda **kw: start(
+        **{**kw, "tools": [Forgiving(t) for t in kw["tools"]]}
+    )
+    turn(world, client, "/family", "mem_alex")
+    assert log_of("mem_sam") == []
+    assert len(log_of("mem_alex")) == 1
+
+
+def test_the_rest_of_the_conversation_stays_personal(world: World, turn_log: TurnRepo) -> None:
+    """Neither turn below calls a task tool, and both still speak of the list."""
+    made = make("mem_alex", name="SECRETLIST", items=["SECRETITEM"], adultsCanSee=False)
+    client, asked = ask_to_delete(world, "mem_alex", made["listId"])
+    conversation = asked["conversationId"]
+    declined = {"callId": asked["pendingConfirmation"]["callId"], "approved": False}
+    world.now += timedelta(seconds=1)
+    turn(world, client, "/family", "mem_alex", conversationId=conversation, confirm=declined)
+    world.now += timedelta(seconds=1)
+    turn(world, client, "/family", "mem_alex", conversationId=conversation, message="What was it?")
+    assert len(world.stored()) == 1
+    assert log_of("mem_sam") == []
+    assert len(log_of("mem_alex")) == 3
+
+
+def test_a_personal_conversation_is_closed_to_everyone_else(
+    world: World, turn_log: TurnRepo
+) -> None:
+    """On a shared screen: no replay into another member's turn, no answering the gate."""
+    made = make("mem_alex", name="SECRETLIST", items=["SECRETITEM"], adultsCanSee=False)
+    client, asked = ask_to_delete(world, "mem_alex", made["listId"])
+    before = len(client.requests)
+    confirm = {"callId": asked["pendingConfirmation"]["callId"], "approved": True}
+    for body in ({}, {"confirm": confirm}):
+        status, payload = call(
+            "POST",
+            "/api/agent/turn",
+            {"message": "go on", "conversationId": asked["conversationId"], **body},
+            member="mem_sam",
+            base="/family",
+        )
+        assert status == 404
+        assert "SECRET" not in json.dumps(payload)
+    assert len(client.requests) == before  # the model was never asked
+    assert len(world.stored()) == 1
+
+    # Sam's own conversation starts from nothing.
+    sams = world.model([says("Hello.")])
+    turn(world, sams, "/family", "mem_sam")
+    assert "SECRET" not in json.dumps(sams.requests[0]["messages"], default=str)
+
+
+def test_a_turn_without_a_task_tool_is_listed_as_before(world: World, turn_log: TurnRepo) -> None:
+    make("mem_alex", name="Mine")
+    client = world.model([says("Nothing on Thursday.")], [says("Nothing on Friday.")])
+    turn(world, client, "/family", "mem_riley", message="thursday?")
+    turn(world, client, "/family", "mem_alex", message="friday?")
+    for adult in ("mem_alex", "mem_sam"):
+        assert {t["message"] for t in log_of(adult)} == {"thursday?", "friday?"}
+    assert [t["message"] for t in log_of("mem_riley")] == ["thursday?"]

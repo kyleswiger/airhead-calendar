@@ -71,6 +71,7 @@ def make_turn(
     history: list[dict[str, Any]] | None = None,
     usage: TurnUsage | None = None,
     confirmed_call_id: str | None = None,
+    personal: bool = False,
 ) -> AgentTurn:
     return AgentTurn(
         turn_id=turn_id,
@@ -85,6 +86,7 @@ def make_turn(
         history=history if history is not None else [],
         usage=usage or TurnUsage(),
         confirmed_call_id=confirmed_call_id,
+        personal=personal,
     )
 
 
@@ -249,6 +251,44 @@ class TestListRecent:
             )
         rows = backend.turns.list_recent(HOUSEHOLD, member_id="mem_riley", limit=3)
         assert [t.turn_id for t in rows] == ["turn_old"]
+
+    def test_a_personal_turn_is_for_its_actor_only(self, backend):
+        backend.turns.put(make_turn("turn_open"))
+        backend.turns.put(
+            make_turn("turn_mine", personal=True, created_at=NOW + timedelta(minutes=1))
+        )
+
+        def seen(**kw):
+            return [t.turn_id for t in backend.turns.list_recent(HOUSEHOLD, **kw)]
+
+        assert seen(viewer="mem_alex") == ["turn_mine", "turn_open"]
+        assert seen(viewer="mem_sam") == ["turn_open"]
+        assert seen(viewer="mem_sam", member_id="mem_alex") == ["turn_open"]
+        assert seen() == ["turn_open"]  # no viewer named: nobody's personal turns
+        stored = backend.turns.latest(HOUSEHOLD, "cnv_1")
+        assert stored is not None and stored.personal is True
+
+    def test_hidden_turns_do_not_use_up_the_limit(self, backend):
+        backend.turns.put(make_turn("turn_old"))
+        for i in range(1, 6):
+            backend.turns.put(
+                make_turn(f"turn_{i}", personal=True, created_at=NOW + timedelta(minutes=i))
+            )
+        rows = backend.turns.list_recent(HOUSEHOLD, viewer="mem_sam", limit=3)
+        assert [t.turn_id for t in rows] == ["turn_old"]
+
+    def test_a_row_from_before_the_flag_is_not_personal(self, backend):
+        backend.turns.put(make_turn("turn_1", personal=True))
+        if backend.name == "sqlite":
+            backend.raw.execute("ALTER TABLE agent_turns DROP COLUMN personal")
+            turns = SqliteTurnRepo(backend.raw, clock=lambda: NOW)  # adds the column back
+        else:
+            item = _dynamo_turn_item(backend)
+            del item["personal"]
+            backend.raw.put_item(Item=item)
+            turns = backend.turns
+        (stored,) = turns.list_recent(HOUSEHOLD, viewer="mem_sam")
+        assert stored.personal is False
 
     def test_other_household_is_excluded(self, backend):
         backend.turns.put(make_turn("turn_1"))

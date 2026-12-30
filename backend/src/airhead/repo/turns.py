@@ -123,6 +123,9 @@ class AgentTurn:
     # The gate this turn answered, if any. Audit-only: replay protection comes from the
     # gate living on the head turn, which answering it replaces.
     confirmed_call_id: str | None = None
+    # The turn may quote the actor's own task lists. `list_recent` returns it to the
+    # actor and to nobody else, adults included (docs/TASKS-CONTRACT.md).
+    personal: bool = False
 
     def expires_at(self) -> int:
         return int((self.created_at + TURN_TTL).timestamp())
@@ -143,9 +146,18 @@ class TurnRepo(Protocol):
         ...
 
     def list_recent(
-        self, household_id: str, *, member_id: str | None = None, limit: int = DEFAULT_LIMIT
+        self,
+        household_id: str,
+        *,
+        viewer: str | None = None,
+        member_id: str | None = None,
+        limit: int = DEFAULT_LIMIT,
     ) -> list[AgentTurn]:
-        """Newest first. `member_id` narrows to one actor's turns."""
+        """Newest first. `member_id` narrows to one actor's turns.
+
+        `viewer` is who will read them. Personal turns come back only when it is their
+        own actor, so a caller that names no viewer gets none.
+        """
         ...
 
     def purge_expired(self, household_id: str, *, now: datetime | None = None) -> int:
@@ -341,7 +353,12 @@ class DynamoTurnRepo:
         return _item_to_turn(item)
 
     def list_recent(
-        self, household_id: str, *, member_id: str | None = None, limit: int = DEFAULT_LIMIT
+        self,
+        household_id: str,
+        *,
+        viewer: str | None = None,
+        member_id: str | None = None,
+        limit: int = DEFAULT_LIMIT,
     ) -> list[AgentTurn]:
         from boto3.dynamodb.conditions import Key
 
@@ -361,13 +378,15 @@ class DynamoTurnRepo:
                         continue
                     if member_id is not None and item.get("actorMemberId") != member_id:
                         continue
+                    if item.get("personal") and item.get("actorMemberId") != viewer:
+                        continue
                     found.append(_item_to_turn(item))
                     if len(found) == want:
                         break
                 last_key = response.get("LastEvaluatedKey")
                 if not last_key:
                     break
-                # A member filter is applied after the read, so a page can come back
+                # These filters are applied after the read, so a page can come back
                 # empty of matches; keep walking rather than short-changing the caller.
                 kwargs["ExclusiveStartKey"] = last_key
         return found
@@ -430,6 +449,7 @@ def _turn_to_item(turn: AgentTurn) -> dict[str, Any]:
         "historyJson": _history_json(turn),
         "usage": _usage_dict(turn),
         "ttl": turn.expires_at(),
+        "personal": turn.personal,
     }
     if turn.reply is not None:
         item["reply"] = turn.reply
@@ -455,6 +475,7 @@ def _item_to_turn(item: dict[str, Any]) -> AgentTurn:
         history=_history_from(item.get("historyJson"), item.get("conversationId")),
         usage=_usage_from(item.get("usage")),
         confirmed_call_id=item.get("confirmedCallId"),
+        personal=bool(item.get("personal", False)),
     )
 
 
@@ -475,6 +496,7 @@ CREATE TABLE IF NOT EXISTS agent_turns (
     usage             TEXT NOT NULL,
     confirmed_call_id TEXT,
     ttl               INTEGER NOT NULL,
+    personal          INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (household_id, turn_id)
 );
 
@@ -493,6 +515,10 @@ CREATE TABLE IF NOT EXISTS agent_turn_attempts (
 CREATE INDEX IF NOT EXISTS idx_turn_attempts
     ON agent_turn_attempts (household_id, started_at);
 """
+
+# Added after the table first shipped; `CREATE TABLE IF NOT EXISTS` leaves an existing
+# file-backed database without it. Rows from before are not personal.
+_ADDED_COLUMNS = {"personal": "INTEGER NOT NULL DEFAULT 0"}
 
 
 @contextmanager
@@ -524,6 +550,10 @@ class SqliteTurnRepo:
         # added to an existing database without a migration step.
         with _translate_sqlite():
             self.conn.executescript(_SCHEMA)
+            present = {row["name"] for row in self.conn.execute("PRAGMA table_info(agent_turns)")}
+            for column, kind in _ADDED_COLUMNS.items():
+                if column not in present:
+                    self.conn.execute(f"ALTER TABLE agent_turns ADD COLUMN {column} {kind}")
             self.conn.commit()
 
     def put(self, turn: AgentTurn) -> AgentTurn:
@@ -532,8 +562,9 @@ class SqliteTurnRepo:
                 """
                 INSERT OR REPLACE INTO agent_turns (
                     household_id, turn_id, conversation_id, actor_member_id, created_at,
-                    message, reply, actions, pending, history, usage, confirmed_call_id, ttl
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    message, reply, actions, pending, history, usage, confirmed_call_id, ttl,
+                    personal
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
                     turn.household_id,
@@ -549,6 +580,7 @@ class SqliteTurnRepo:
                     json.dumps(_usage_dict(turn)),
                     turn.confirmed_call_id,
                     turn.expires_at(),
+                    int(turn.personal),
                 ),
             )
             self.conn.commit()
@@ -565,13 +597,20 @@ class SqliteTurnRepo:
         return _row_to_turn(row) if row else None
 
     def list_recent(
-        self, household_id: str, *, member_id: str | None = None, limit: int = DEFAULT_LIMIT
+        self,
+        household_id: str,
+        *,
+        viewer: str | None = None,
+        member_id: str | None = None,
+        limit: int = DEFAULT_LIMIT,
     ) -> list[AgentTurn]:
         sql = ["SELECT * FROM agent_turns WHERE household_id = ? AND ttl > ?"]
         args: list[object] = [household_id, self._now_epoch()]
         if member_id is not None:
             sql.append("AND actor_member_id = ?")
             args.append(member_id)
+        sql.append("AND (personal = 0 OR actor_member_id = ?)")
+        args.append(viewer)
         sql.append("ORDER BY created_at DESC, turn_id DESC LIMIT ?")
         args.append(_clamp(limit))
         with _translate_sqlite():
@@ -627,4 +666,5 @@ def _row_to_turn(row: sqlite3.Row) -> AgentTurn:
         history=_history_from(row["history"], row["conversation_id"]),
         usage=_usage_from(json.loads(row["usage"])),
         confirmed_call_id=row["confirmed_call_id"],
+        personal=bool(row["personal"]),
     )
