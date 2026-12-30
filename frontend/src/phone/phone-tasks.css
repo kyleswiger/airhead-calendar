@@ -1,0 +1,316 @@
+/*
+ * The Lists tab: personal checklists. Every selector starts with `.phone`, and
+ * every color is one of the shell's variables.
+ */
+
+/* As many columns as there are tabs: three on the public demo, four with Lists.
+   One class more than the rule in phone.css, which is loaded after this file. */
+.phone .ph-shell .ph-tabs {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+.phone .ph-tasks {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ph-gap);
+  padding: 1rem var(--ph-pad) var(--ph-pad);
+}
+
+/* The panel scrolls; nothing in it is squeezed to fit. */
+.phone .ph-tasks > * {
+  flex: none;
+}
+
+.phone .ph-tasks__title {
+  font-size: var(--ph-fs-lg);
+  font-weight: 600;
+  outline: none;
+}
+
+.phone .ph-tasks__sub,
+.phone .ph-tasks__note,
+.phone .ph-tasks__hint,
+.phone .ph-tasks__meta {
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+/* Sticks: the tick that failed may be far down the page. */
+.phone .ph-tasks__error {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 0.8rem 0.8rem 1.2rem;
+  border-left: 4px solid var(--danger);
+  border-radius: 0.8rem;
+  background: var(--surface-hi);
+  font-size: var(--ph-fs-sm);
+}
+
+.phone .ph-tasks__error .ph-btn {
+  flex: none;
+}
+
+.phone .ph-tasks__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ph-gap);
+}
+
+.phone .ph-tasks__owner {
+  padding-top: 0.8rem;
+}
+
+.phone .ph-tasks__owner .member-tag__name {
+  font-size: var(--ph-fs);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+/* ----------------------------------------------------------------- card -- */
+
+.phone .ph-tasks__card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  padding: 1.2rem 1.4rem;
+  border: 1px solid var(--line);
+  border-radius: var(--ph-radius);
+  background: var(--surface);
+}
+
+.phone .ph-tasks__card-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 1rem;
+}
+
+.phone .ph-tasks__name {
+  font-size: var(--ph-fs);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.phone .ph-tasks__meta {
+  grid-column: 1 / -1;
+}
+
+.phone .ph-tasks__items {
+  list-style: none;
+}
+
+/* The whole row is the target. */
+.phone .ph-tasks__item {
+  display: grid;
+  grid-template-columns: 2.8rem minmax(0, 1fr);
+  align-items: center;
+  gap: 1.2rem;
+  width: 100%;
+  min-height: var(--ph-tap);
+  padding: 0.8rem 0;
+  text-align: left;
+}
+
+.phone .ph-tasks__box {
+  display: grid;
+  place-items: center;
+  width: 2.8rem;
+  height: 2.8rem;
+  border: 2px solid var(--muted);
+  border-radius: 0.6rem;
+  font-size: var(--ph-fs);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.phone .ph-tasks__item[aria-checked="true"] .ph-tasks__box {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: var(--bg);
+}
+
+.phone .ph-tasks__item-title {
+  overflow-wrap: anywhere;
+}
+
+.phone .ph-tasks__item[aria-checked="true"] .ph-tasks__item-title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.phone .ph-tasks__add-open {
+  align-self: flex-start;
+  min-height: 4.4rem;
+  padding: 0 0.8rem;
+  margin-left: -0.8rem;
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------- forms -- */
+
+/* Rules that adjust a .ph-btn name .ph-tasks too: phone.css is loaded after this file. */
+
+.phone .ph-tasks__add,
+.phone .ph-tasks__edit-row {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.phone .ph-tasks__edit-row + .ph-tasks__edit-row {
+  margin-top: 0.8rem;
+}
+
+.phone .ph-tasks__editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ph-gap);
+}
+
+/* max(16px, ...): iOS zooms the whole page when a focused field is under 16px. */
+.phone .ph-tasks__input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--ph-tap);
+  padding: 0 1.2rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  font: inherit;
+  font-size: max(16px, var(--ph-fs));
+  color: var(--fg);
+  background: var(--bg);
+}
+
+.phone .ph-tasks__input::placeholder {
+  color: var(--muted);
+}
+
+.phone input.ph-tasks__input:read-only {
+  opacity: 0.6;
+}
+
+.phone .ph-tasks__label {
+  font-size: var(--ph-fs-sm);
+  font-weight: 600;
+}
+
+.phone .ph-tasks .ph-tasks__icon-btn {
+  flex: none;
+  min-width: var(--ph-tap);
+  padding: 0;
+}
+
+.phone .ph-tasks .ph-btn:disabled {
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.phone .ph-tasks__periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  border: 0;
+}
+
+.phone .ph-tasks__periods legend {
+  padding-bottom: 0.6rem;
+}
+
+.phone .ph-tasks__period {
+  position: relative;
+  flex: 1 1 0;
+  display: grid;
+  place-items: center;
+  min-height: var(--ph-tap);
+  padding: 0 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+/* The radio itself, under the label's whole area. */
+.phone .ph-tasks__period input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+.phone .ph-tasks__period:has(input:checked) {
+  border-color: var(--fg);
+  background: var(--surface-hi);
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.phone .ph-tasks__period:has(input:focus-visible) {
+  outline: 3px solid var(--fg);
+  outline-offset: 2px;
+}
+
+.phone .ph-tasks__check {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  min-height: var(--ph-tap);
+  font-size: var(--ph-fs-sm);
+}
+
+.phone .ph-tasks__check input {
+  flex: none;
+  width: 2.4rem;
+  height: 2.4rem;
+  accent-color: var(--ok);
+}
+
+.phone .ph-tasks__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+
+.phone .ph-tasks .ph-tasks__save {
+  flex: none;
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.phone .ph-tasks .ph-tasks__save:disabled {
+  background: var(--surface-hi);
+  color: var(--muted);
+  opacity: 1;
+}
+
+.phone .ph-tasks .ph-tasks__danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.phone .ph-tasks__editor > .ph-tasks__danger {
+  align-self: flex-start;
+}
+
+.phone .ph-tasks__ask {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.2rem;
+  border-left: 4px solid var(--danger);
+  border-radius: 0.8rem;
+  background: var(--surface-hi);
+  font-size: var(--ph-fs-sm);
+}
