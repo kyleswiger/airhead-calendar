@@ -1,0 +1,23 @@
+/*
+ * The dinner line on the kitchen display. Scoped to `.shell`, so it cannot
+ * reach the phone. Same rules as `index.css`: nothing under --fs-min.
+ */
+
+.shell .dinner-line {
+  font-size: var(--fs-min);
+  line-height: 1.15;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+/* First thing in the day: seen from across the room without scrolling. */
+.shell .day .dinner-line {
+  padding-bottom: 0.5rem;
+}
+
+/* Last in a week column, where three lines of it would otherwise push the
+   day's events off a short screen. */
+.shell .week__col .dinner-line {
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+}

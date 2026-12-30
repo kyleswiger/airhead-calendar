@@ -681,3 +681,105 @@ export async function installFakeSpeech(page: Page, options: { absent?: boolean 
     Object.defineProperty(window, "__fakeSpeech", { value: control, configurable: true });
   }, options.absent ?? false);
 }
+
+/* ----------------------------------------------------------- meals -- */
+
+/** `MealOut` in `docs/MEALS-CONTRACT.md`. */
+export interface MealRecord {
+  date: string;
+  title: string;
+  kind: "fresh" | "leftover";
+  servings: number | null;
+  eaters: number | null;
+  leftoverPortions: number | null;
+  leftoverFrom: string | null;
+  note: string | null;
+}
+
+export function mealRecord(date: string, title: string, rest: Partial<MealRecord> = {}): MealRecord {
+  const meal = { kind: "fresh", servings: null, eaters: null, leftoverFrom: null, note: null, ...rest } as const;
+  const { servings, eaters } = meal;
+  const leftoverPortions = servings === null || eaters === null ? null : Math.max(servings - eaters, 0);
+  return { date, title, ...meal, leftoverPortions };
+}
+
+/**
+ * The family realm's `/api/meals` routes, holding a plan the way the contract
+ * says the server does. Install it after `ApiMode`: the later route wins.
+ */
+export class MealsStub {
+  readonly meals = new Map<string, MealRecord>();
+  readonly requests: { method: string; path: string; query: string; member: string | undefined; body: unknown }[] = [];
+  /** Answers every read with a 500. */
+  down = false;
+  /** Statuses for the next writes instead of doing them. */
+  readonly refusals: number[] = [];
+
+  constructor(...meals: MealRecord[]) {
+    for (const meal of meals) this.meals.set(meal.date, meal);
+  }
+
+  /** Everything but the reads, as `METHOD path`. */
+  get writes(): { call: string; body: unknown }[] {
+    return this.requests.filter((r) => r.method !== "GET").map((r) => ({ call: `${r.method} ${r.path}`, body: r.body }));
+  }
+
+  async install(page: Page): Promise<this> {
+    await page.route(/\/family\/api\/meals(?:[/?]|$)/, (route) => this.handle(route));
+    return this;
+  }
+
+  private async handle(route: Route): Promise<void> {
+    const request = route.request();
+    const url = new URL(request.url());
+    const method = request.method();
+    const body = request.postDataJSON() as Partial<MealRecord> | null;
+    this.requests.push({
+      method,
+      path: url.pathname,
+      query: url.search,
+      member: request.headers()["x-airhead-member"],
+      body,
+    });
+    const refuse = (status: number) =>
+      route.fulfill({ status, json: { error: { code: "refused", message: "server wording" } } });
+
+    if (method === "GET") {
+      if (this.down) return refuse(500);
+      const start = url.searchParams.get("start") ?? "";
+      const end = url.searchParams.get("end") ?? "";
+      const meals = [...this.meals.values()].filter((m) => m.date >= start && m.date <= end);
+      return route.fulfill({ json: { meals: meals.sort((a, b) => a.date.localeCompare(b.date)) } });
+    }
+    const refusal = this.refusals.shift();
+    if (refusal !== undefined) return refuse(refusal);
+    if (method === "POST" && body !== null) {
+      const { date = "", title = "", ...rest } = body;
+      const meal = mealRecord(date, title, rest);
+      this.meals.set(date, meal);
+      return route.fulfill({ json: meal });
+    }
+    const date = url.pathname.split("/").pop() ?? "";
+    const old = this.meals.get(date);
+    if (old === undefined) return refuse(404);
+    if (method === "DELETE") {
+      this.meals.delete(date);
+      return route.fulfill({ status: 204, body: "" });
+    }
+    const { title, ...rest } = { ...old, ...body };
+    const meal = mealRecord(date, title, rest);
+    this.meals.set(date, meal);
+    return route.fulfill({ json: meal });
+  }
+}
+
+/**
+ * Signed in, both shells read the dinner plan as soon as they open. A test that
+ * is not about meals gets an empty plan. Nothing is answered on the public
+ * demo, so a meal request there still trips the `blocked` guard.
+ */
+const installApiMode = ApiMode.prototype.install;
+ApiMode.prototype.install = async function install(page, realm, baseURL) {
+  await installApiMode.call(this, page, realm, baseURL);
+  if (realm === "family") await new MealsStub().install(page);
+};

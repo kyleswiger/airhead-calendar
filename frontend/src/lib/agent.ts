@@ -14,7 +14,15 @@ import type { AgentAction, PendingConfirmation } from "../types";
  * unknown tool is treated as a write and triggers a re-fetch, because a
  * needless refresh is cheap and a stale kitchen screen is the actual failure.
  */
-const READ_TOOLS: ReadonlySet<string> = new Set(["get_agenda", "find_conflicts", "list_members"]);
+const READ_TOOLS: ReadonlySet<string> = new Set([
+  "get_agenda",
+  "find_conflicts",
+  "list_members",
+  // Meals and personal lists (docs/MEALS-CONTRACT.md, docs/TASKS-CONTRACT.md).
+  "get_meals",
+  "portion_plan",
+  "list_my_tasks",
+]);
 
 /** Sends a note to the maintainer. It changes nothing on the calendar. */
 const NOTE_TOOL = "send_feedback";
