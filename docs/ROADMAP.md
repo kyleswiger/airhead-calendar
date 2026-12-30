@@ -42,6 +42,7 @@ Wanted, but each needs a contract or a measurement first.
 | A choice of color themes beyond the one dark palette, picked on the phone | [#56](https://github.com/kyleswiger/airhead-calendar/issues/56) | M | Owner decisions 4 to 6: which themes, whether the kitchen screen gets a picker, whether a light theme is wanted on the wall display. |
 | Push reminders for routines to the tablet and the watch, with different times on school days and weekends | [#59](https://github.com/kyleswiger/airhead-calendar/issues/59) | L | A contract note first (`docs/REMINDERS-CONTRACT.md`) and owner decisions 7 to 9. No push code exists today, and routines have no time of day. |
 | Private task lists for each person, such as morning and bedtime tasks, hidden from the shared calendar | [#60](https://github.com/kyleswiger/airhead-calendar/issues/60) | M | A contract note first (`docs/TASKS-CONTRACT.md`) and owner decisions 10 to 13. Visibility today is only everyone or adults, so a one-person level is new. |
+| Meal planning day by day, fresh and leftover days, and recipe suggestions sized for few leftovers | [#61](https://github.com/kyleswiger/airhead-calendar/issues/61) | L | A contract note first (`docs/MEALS-CONTRACT.md`) and owner decisions 14 to 17. Meal planning is a v1 non-goal in the PRD, and nothing for it exists today. |
 
 ## Later
 
@@ -88,6 +89,10 @@ Nothing below can move without the owner.
 11. [#60](https://github.com/kyleswiger/airhead-calendar/issues/60): a checklist that resets daily with a morning or evening label, or items with their own days? Suggest the daily checklist.
 12. [#60](https://github.com/kyleswiger/airhead-calendar/issues/60): may the agent read and edit a member's own list in that member's session? Suggest yes.
 13. [#60](https://github.com/kyleswiger/airhead-calendar/issues/60): does the kitchen screen show personal lists? Suggest no, since it is shared.
+14. [#61](https://github.com/kyleswiger/airhead-calendar/issues/61): is meal planning in scope, given the PRD lists it as a v1 non-goal? Suggest lifting it for the family household, or trying the one-line "Dinner tonight" first.
+15. [#61](https://github.com/kyleswiger/airhead-calendar/issues/61): a small meal record per day with fresh or leftover (suggested), or an ordinary event with a tag?
+16. [#61](https://github.com/kyleswiger/airhead-calendar/issues/61): recipe suggestions from the model's own knowledge only (suggested), or from a recipe source?
+17. [#61](https://github.com/kyleswiger/airhead-calendar/issues/61): does the kitchen screen show meals? Suggest yes, one line per day.
 
 Decided 2026-12-25: push-to-talk on the phone is on for the family household; the two
 kitchen-screen overflows are to be fixed (in #48); tap-to-edit scope (on #46); no Workspace
@@ -180,6 +185,7 @@ One row per note, newest first. Read the notes themselves with
 
 | Date | Via | Summary | Outcome |
 |---|---|---|---|
+| 2026-12-29 | agent, phone | Would like day-by-day meal planning that tells fresh cooking days from leftover days, with recipe suggestions sized for few leftovers | #61 (Next) |
 | 2026-12-29 | agent, phone | Would like a private task list for each person, such as morning and bedtime tasks, not shown on the shared calendar | #60 (Next) |
 | 2026-12-29 | agent, phone | Would like routine reminders pushed to a tablet and a smartwatch, timed differently for school days and weekends | #59 (Next) |
 | 2026-12-27 | phone form, phone | Would like a wider choice of color themes than a basic light and dark | #56 (Next) |
