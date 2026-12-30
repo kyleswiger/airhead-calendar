@@ -3,11 +3,10 @@
  * with `.phone`, so none of it can reach the kitchen display.
  */
 
-.phone .ph-panel > .ph-rem {
-  flex: none;
-}
-
+/* The first thing in the list, edge to edge: it cancels the list's own padding. */
 .phone .ph-rem {
+  flex: none;
+  margin: -1.2rem calc(-1 * var(--ph-pad)) 0;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
@@ -60,22 +59,6 @@
   display: none;
 }
 
-/* Open, the card can be taller than the screen: the whole tab scrolls then,
-   instead of two short lists scrolling one above the other. */
-.phone .ph-panel--routines:has(> .ph-rem[data-open]) {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.phone .ph-panel--routines > .ph-rem[data-open] ~ .chat.routines {
-  flex: none;
-}
-
-.phone .ph-panel--routines > .ph-rem[data-open] ~ .chat.routines .routines__body {
-  flex: none;
-  overflow: visible;
-}
-
 .phone .ph-rem__who {
   font-weight: 600;
 }
@@ -101,7 +84,7 @@
   color: var(--bg);
 }
 
-.phone .ph-rem .ph-btn:disabled {
+.phone .ph-rem .ph-rem__idle {
   border-color: var(--line);
   background: var(--surface-hi);
   color: var(--muted);
