@@ -64,7 +64,8 @@ portion_plan(recipe_servings, eaters, leftover_days = 0, leftover_eaters = 1) ->
 ```
 
 `PortionPlan` carries: `target_servings`; `scale` (`target_servings / recipe_servings`,
-rounded to the nearest quarter, never below 0.25); `cooked_servings` (`recipe_servings *
+rounded up to the next quarter, never below 0.25, so the cooking never comes out short of
+the target); `cooked_servings` (`recipe_servings *
 scale`, rounded to one decimal); `leftover_portions` (`cooked_servings - eaters`, floored
 at 0, one decimal); and `leftover_days_covered` (`floor(leftover_portions /
 leftover_eaters)`).
@@ -109,8 +110,12 @@ PATCH body: any subset of the POST fields except "date"; null clears an optional
 ```
 
 `leftoverFrom` is allowed only with `kind = "leftover"` and must be an earlier date; it
-need not have a meal record. Errors use the API's existing shape: `400`/`422` bad body or
-range, `403` a minor writing, `404` patching or deleting a day with no meal.
+need not have a meal record. Changing a meal to `fresh` clears a stored `leftoverFrom`.
+Every `MealOut` key is always present, null when unset; `leftoverPortions` is a whole
+number. `title` and `note` are trimmed and a blank note becomes null. A date already past
+the 400-day retention is refused. "At most 31 days apart" means `end - start <= 31`. Errors use the API's existing shape: `400`/`422` bad body or
+range (always `422`, never `400`), `403` a minor writing, `404` patching or deleting a day
+with no meal.
 
 ## Agent tools
 
@@ -125,6 +130,8 @@ Present only in the family realm (`ToolContext.meals` is set), with a prompt sec
 | `portion_plan(recipe_servings, eaters, leftover_days, leftover_eaters)` | The arithmetic above |
 
 None is gated: a meal is cheap to put back. `set_meal` and `clear_meal` refuse a minor.
+Their entries in a turn's `actions` carry no event id and the meal's date as `detail`; the
+frontend re-reads meals after any agent write.
 
 The prompt section tells the model: suggest recipes from its own knowledge, two or three
 at a time, by name with a short ingredient outline and no link; ask how many people are
@@ -143,6 +150,8 @@ instructions.
 - Kitchen screen: one read-only line per day in the day view and the week view. It follows
   the kiosk size rules in `index.css`.
 - Fixture mode uses an in-memory fixture with generic dish names.
+- The sheet has no picker for `leftoverFrom`; that link is set through the agent. When the
+  source day is outside the loaded range the line shows the leftover day's own title.
 
 ## Out of scope
 

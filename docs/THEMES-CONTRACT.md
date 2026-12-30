@@ -38,7 +38,9 @@ small set of color themes. Frontend only: no backend, no infra, nothing stored o
    storage, so a tablet that flips between shells cannot carry a light theme onto the wall.
 6. **`?theme=<id>` pins a theme on any surface**, like `?surface=kiosk` pins a shell. It is
    the household's way to set the kitchen screen's theme without a tap on the wall. An
-   unknown id is ignored.
+   unknown id is ignored. The pin is not remembered, so the kitchen screen's address must
+   keep the parameter. Picking a theme in the phone's picker while pinned wins and drops
+   the parameter from the address.
 7. **Contrast.** In every theme, `--fg` on `--bg`, `--fg` on `--surface`, `--fg` on
    `--surface-hi` and `--muted` on `--bg` are at least 4.5 to 1. A test checks it from the
    theme definitions.

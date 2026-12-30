@@ -33,7 +33,8 @@ Family realm only. The public demo stores no subscription and is never sent a pu
    `https` and its host must be one of `web.push.apple.com`, `*.push.apple.com`,
    `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`.
    Anything else is refused on write and skipped on send, so a stored endpoint cannot make
-   the job call an arbitrary address.
+   the job call an arbitrary address. An address with user info, an IP literal or any
+   explicit port (`:443` included) is refused too.
 7. **The private key is read only by the reminders function.** It lives in SSM
    SecureString, is never in Terraform state, the repo, a log line or an API response.
 8. **A dead subscription is dropped quietly.** `404` or `410` from the push service deletes
@@ -47,7 +48,7 @@ Family realm only. The public demo stores no subscription and is never sent a pu
 |---|---|---|
 | api | `AIRHEAD_VAPID_PUBLIC_KEY` | Base64url uncompressed P-256 point. Unset = reminders off. |
 | api | `AIRHEAD_REMINDERS_FUNCTION` | Name of the reminders function, for the test push. Unset = reminders off. Also tells `deploy.yml` the infra is applied. |
-| reminders | `AIRHEAD_TABLE`, `AIRHEAD_TZ`, `AIRHEAD_LOG_LEVEL` | As on the api function. |
+| reminders | `AIRHEAD_TABLE`, `AIRHEAD_TZ`, `AIRHEAD_LOG_LEVEL`, `AIRHEAD_REPO_BACKEND` | As on the api function. |
 | reminders | `AIRHEAD_FAMILY_HOUSEHOLD_ID` | The only household the job serves. Unset = the job does nothing. |
 | reminders | `AIRHEAD_VAPID_PUBLIC_KEY` | Same value as above. |
 | reminders | `AIRHEAD_VAPID_PRIVATE_KEY_PARAM` | SSM SecureString name holding the private key (base64url, 32 bytes). |
@@ -67,9 +68,11 @@ All in the family household's partition, `PK = HH#<householdId>`.
 | `PUSHSUB#<memberId>#<subscriptionId>` | One device of one member | `entity="pushsub"`, `subscriptionId` (`ps_` + first 16 hex of SHA-256 of the endpoint), `memberId`, `endpoint`, `p256dh`, `auth`, `label` (up to 60 characters, or absent), `createdAt`, `lastOkAt`, `failures` (int) |
 | `REMINDERCFG` | Household settings | `entity="remindercfg"`, the settings below, `updatedBy`, `updatedAt` |
 | `REMINDED#<routineId>#<dueOn>` | "Already sent" marker | `entity="reminded"`, `sentAt`, `ttl` (epoch seconds, 90 days) |
+| `PUSHTEST#<memberId>#<localDate>` | Test pushes a member asked for that day | `entity="pushtest"`, `sent` (int), `ttl` (2 days) |
 
 Limit: 10 subscriptions per member. Subscribing again from the same device replaces the
-row (same id). SQLite mirrors all three for dev and tests. The repo lives in
+row (same id). Two members who turn reminders on on one device each keep a row; a routine
+that is for both of them reaches that device once. SQLite mirrors all three for dev and tests. The repo lives in
 `backend/src/airhead/repo/reminders.py` with both backends, like `repo/feedback.py`.
 
 ## Settings
@@ -105,7 +108,12 @@ Runs every 15 minutes (EventBridge). For the family household:
 5. Return counts only: `{"due", "sent", "failed", "dropped", "skipped"}`.
 
 An overdue routine is reminded once, for its due date. Snoozing or completing it moves
-`due_on`, and the new date gets its own reminder.
+`due_on`, and the new date gets its own reminder. While a routine stays overdue the job
+renews its marker when under 30 days remain, so the marker's expiry cannot cause a second
+reminder.
+
+`due` and `skipped` count routines; `sent`, `failed` and `dropped` count devices. The job
+does not start a routine with under 35 seconds of its time left; the next run takes it.
 
 The same handler takes `{"test": {"memberId", "subscriptionId"}}` (async invoke from the
 api function): it sends `Reminders are on for this device.` to that one subscription and
@@ -148,9 +156,17 @@ POST /api/reminders/subscriptions body:
 ```
 
 Subscriptions belong to the acting member; deleting or testing another member's is `404`.
-While `enabled` is false every route except `config` answers `409`. `PATCH` takes any
-subset of the settings. The test push is limited to 5 per member per local day (`429`).
+While `enabled` is false every route except `config` answers `409`, and `vapidPublicKey`
+is null. A missing or unknown member is `401`, checked before the `409`. `PATCH` takes any
+subset of the settings; an unknown field or a null is `422`, and `{}` returns the current
+settings. Subscribing ignores unknown fields, so a browser's `PushSubscription.toJSON()`
+can be sent as it is; an 11th device or a label over 60 characters is `422` with a message
+that can be shown. The test push is limited to 5 per member per local day (`429`); one
+that cannot be started is `502` and still counts. Its payload has `tag: "reminders-test"`.
 Errors use the API's existing shape.
+
+Known gaps: signing out does not turn reminders off on that device, and when two members
+share a device, one turning reminders off there ends the browser's subscription for both.
 
 ## Infra (`infra/reminders.tf`)
 
