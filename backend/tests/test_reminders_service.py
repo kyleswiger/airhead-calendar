@@ -130,7 +130,7 @@ def world() -> Iterator[World]:
 
 
 def counts(**kw: int) -> dict[str, int]:
-    return {"due": 0, "skipped": 0, "sent": 0, "failed": 0, "dropped": 0, **kw}
+    return {"due": 0, "skipped": 0, "errors": 0, "sent": 0, "failed": 0, "dropped": 0, **kw}
 
 
 # --- who and what ------------------------------------------------------------
@@ -165,7 +165,7 @@ def test_a_minor_is_not_sent_an_adults_only_routine(world: World) -> None:
 def test_adults_only_with_only_a_minor_to_tell_leaves_no_marker(world: World) -> None:
     world.add(routine(owner_member_id=RILEY, visibility=Visibility.ADULTS), device(RILEY))
     assert world.run() == counts(due=1, skipped=1)
-    assert world.repo.list_markers(HOUSEHOLD) == {}
+    assert world.repo.list_markers(HOUSEHOLD) == set()
 
 
 def test_somebody_no_longer_on_the_roster_is_not_reminded(world: World) -> None:
@@ -213,15 +213,27 @@ def test_once_per_due_date_however_often_it_runs(world: World) -> None:
     assert len(world.sender.sent) == 1
 
 
-def test_a_routine_overdue_for_a_year_is_still_reminded_once(world: World) -> None:
+@pytest.mark.parametrize("days", [95, 400])
+def test_a_routine_paused_for_long_is_not_reminded_again(world: World, days: int) -> None:
     world.add(routine(), device(ALEX))
-    for days in range(0, 365, 5):
-        now = at("17:00", TUESDAY + timedelta(days=days))
-        world.run(now)
-        # What DynamoDB would do with an expired marker.
-        world.repo.conn.execute(
-            "DELETE FROM reminder_markers WHERE ttl < ?", (int(now.timestamp()),)
-        )
+    assert world.run() == counts(due=1, sent=1)
+    world.add(routine(paused=True))
+    assert world.run(at("17:00", TUESDAY + timedelta(days=1))) == counts()
+    world.add(routine())
+    later = at("17:00", TUESDAY + timedelta(days=days))
+    assert world.run(later) == counts(due=1, skipped=1)
+    assert len(world.sender.sent) == 1
+
+
+@pytest.mark.parametrize("days", [95, 400])
+def test_reminders_switched_off_for_long_do_not_repeat(world: World, days: int) -> None:
+    world.add(routine(), device(ALEX))
+    assert world.run() == counts(due=1, sent=1)
+    world.configure(enabled=False)
+    assert world.run(at("17:00", TUESDAY + timedelta(days=1))) == counts()
+    world.configure(enabled=True)
+    later = at("17:00", TUESDAY + timedelta(days=days))
+    assert world.run(later) == counts(due=1, skipped=1)
     assert len(world.sender.sent) == 1
 
 
@@ -238,7 +250,7 @@ def test_a_new_due_date_is_reminded_again(world: World) -> None:
 def test_nobody_to_tell_leaves_no_marker_so_a_later_device_gets_it(world: World) -> None:
     world.add(routine(), device(SAM))
     assert world.run() == counts(due=1, skipped=1)
-    assert world.repo.list_markers(HOUSEHOLD) == {}
+    assert world.repo.list_markers(HOUSEHOLD) == set()
     world.add(device(ALEX))
     assert world.run(at("17:15")) == counts(due=1, sent=1)
 
@@ -264,7 +276,7 @@ def test_the_marker_is_there_before_the_push(world: World) -> None:
 
 def test_losing_the_marker_to_another_run_sends_nothing(world: World) -> None:
     world.add(routine(), device(ALEX))
-    world.repo.list_markers = lambda household_id: {}  # type: ignore[method-assign]
+    world.repo.list_markers = lambda household_id: set()  # type: ignore[method-assign]
     world.run()
     assert world.run() == counts(due=1, skipped=1)
     assert len(world.sender.sent) == 1
@@ -288,7 +300,7 @@ def test_the_window(world: World, clock: str, sent: int) -> None:
     world.add(routine(), device(ALEX))
     assert world.run(at(clock))["sent"] == sent
     if not sent:
-        assert world.repo.list_markers(HOUSEHOLD) == {}
+        assert world.repo.list_markers(HOUSEHOLD) == set()
 
 
 @pytest.mark.parametrize(
@@ -351,6 +363,28 @@ def test_a_failure_does_not_stop_the_others(world: World) -> None:
     assert failures == {refused.endpoint: 1, crashed.endpoint: 1, fine.endpoint: 0}
 
 
+def test_a_marker_that_cannot_be_written_stops_only_its_own_routine(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    def claim(household_id: str, routine_id: str, due_on: date, *, at: datetime) -> bool:
+        if routine_id == "rtn_1":
+            raise RepoError(f"throttled {NAME}")
+        return SqliteReminderRepo.claim_reminder(
+            world.repo, household_id, routine_id, due_on, at=at
+        )
+
+    world.repo.claim_reminder = claim  # type: ignore[method-assign]
+    world.add(routine("rtn_1"), routine("rtn_2"), device(ALEX))
+    assert world.run() == counts(due=2, sent=1, errors=1)
+    assert [p["tag"] for _, p in world.sender.sent] == ["routine-rtn_2"]
+    (record,) = [r for r in caplog.records if r.message == "reminder_not_claimed"]
+    assert (record.routine_id, record.error_type) == ("rtn_1", "RepoError")
+    assert NAME not in str(vars(record))
+    # Nothing was claimed for it, so the next run gets another try.
+    del world.repo.claim_reminder
+    assert world.run(at("17:15")) == counts(due=2, sent=1, skipped=1)
+
+
 def test_a_failed_write_does_not_stop_the_next_routine(world: World) -> None:
     def broken(*args: Any, **kw: Any) -> None:
         raise RepoError("throttled")
@@ -363,7 +397,7 @@ def test_a_failed_write_does_not_stop_the_next_routine(world: World) -> None:
 def test_a_stored_address_that_is_not_a_push_service_is_skipped(world: World) -> None:
     world.add(routine(), device(ALEX, endpoint="https://169.254.169.254/private-x-1"))
     assert world.run() == counts(due=1, skipped=1)
-    assert world.sender.sent == [] and world.repo.list_markers(HOUSEHOLD) == {}
+    assert world.sender.sent == [] and world.repo.list_markers(HOUSEHOLD) == set()
 
 
 def test_logs_never_carry_a_name_or_an_address(
@@ -407,7 +441,7 @@ def test_a_test_push_goes_to_one_device_and_leaves_no_marker(world: World) -> No
         "tag": "reminders-test",
         "url": "/?tab=routines",
     }
-    assert world.repo.list_markers(HOUSEHOLD) == {}
+    assert world.repo.list_markers(HOUSEHOLD) == set()
 
 
 # --- settings ----------------------------------------------------------------

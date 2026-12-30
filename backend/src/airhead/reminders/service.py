@@ -13,7 +13,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from airhead.domain import Member, Routine
@@ -36,15 +36,13 @@ _PARALLEL_SENDS = 10
 # Three full rounds of timeouts. A routine that is not started keeps no marker, so the
 # next run takes it.
 MIN_ROUTINE_SECONDS = 35.0
-# A marker lives 90 days and a routine can stay overdue for longer, so the marker of one
-# that is still due is renewed before it lapses.
-RENEW_BEFORE = timedelta(days=30)
 
 
 @dataclass(slots=True)
 class Counts:
     due: int = 0  # routines due today or earlier
     skipped: int = 0  # of those, not reminded in this run: done before, or nobody to tell
+    errors: int = 0  # of those, not reminded because the marker could not be written
     # Devices, not routines:
     sent: int = 0
     failed: int = 0
@@ -86,21 +84,26 @@ def run_reminders(
     devices = repo.list_subscriptions(household_id)
     for routine in due:
         assert routine.due_on is not None  # filtered above
-        expires = markers.get((routine.routine_id, routine.due_on))
-        if expires is not None:
-            if expires - now < RENEW_BEFORE:
-                repo.extend_marker(household_id, routine.routine_id, routine.due_on, at=now)
+        if (routine.routine_id, routine.due_on) in markers:
             counts.skipped += 1
             continue
         recipients = _recipients(routine, roster)
         targets = [d for d in devices if d.member_id in recipients and endpoint_host(d.endpoint)]
-        if (
-            not targets
-            or time_left() < MIN_ROUTINE_SECONDS
-            # The marker comes first: a crash after it loses this reminder, and one before
-            # it would send twice.
-            or not repo.claim_reminder(household_id, routine.routine_id, routine.due_on, at=now)
-        ):
+        if not targets or time_left() < MIN_ROUTINE_SECONDS:
+            counts.skipped += 1
+            continue
+        # The marker comes first: a crash after it loses this reminder, and one before it
+        # would send twice. So no marker, for whatever reason, means no push.
+        try:
+            claimed = repo.claim_reminder(household_id, routine.routine_id, routine.due_on, at=now)
+        except RepoError as exc:
+            counts.errors += 1
+            log.error(
+                "reminder_not_claimed",
+                extra={"routine_id": routine.routine_id, "error_type": type(exc).__name__},
+            )
+            continue
+        if not claimed:
             counts.skipped += 1
             continue
         payload = {
