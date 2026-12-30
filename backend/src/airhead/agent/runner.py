@@ -223,7 +223,14 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
 
 
 def _is_task_call(block: Any) -> bool:
-    return getattr(block, "type", None) == "tool_use" and block.name in TASK_TOOL_NAMES
+    # SDK objects today; a plain dict is read too, so a change of shape cannot quietly
+    # stop a turn from being marked personal.
+    if isinstance(block, dict):
+        return block.get("type") == "tool_use" and block.get("name") in TASK_TOOL_NAMES
+    return (
+        getattr(block, "type", None) == "tool_use"
+        and getattr(block, "name", None) in TASK_TOOL_NAMES
+    )
 
 
 def _tool_runner(client: Any, **kwargs: Any) -> Any:

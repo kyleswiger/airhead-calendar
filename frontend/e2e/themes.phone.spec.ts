@@ -99,6 +99,9 @@ test("a tap applies a theme at once, browser bar included, and a reload keeps it
   }
 
   await swatch(page, "Light").tap();
+  // The tap's click lands a moment after `tap()` returns; wait for it before reading colors.
+  await expect(current(page)).toHaveAccessibleName("Light");
+  await expect.poll(async () => (await look(page)).theme).toBe("light");
   const light = await look(page);
   expect(light.shell).not.toBe(TODAYS_LOOK.shell);
   expect(light.scheme).toBe("light");
@@ -125,7 +128,7 @@ test("a ?theme= pin beats the stored choice, and picking a theme ends the pin", 
   await openSheet(page);
   await expect(swatch(page, "Sand")).toHaveAttribute("aria-pressed", "true");
   await swatch(page, "Midnight").tap();
-  expect((await look(page)).theme).toBe("midnight");
+  await expect.poll(async () => (await look(page)).theme).toBe("midnight");
   expect(new URL(page.url()).search).toBe("?tab=agenda");
   await page.reload();
   await expect(page.locator(".phone")).toBeVisible();
@@ -145,7 +148,7 @@ test("where storage is blocked, a theme still applies until the page closes", as
   expect(await look(page)).toEqual(TODAYS_LOOK);
   await openSheet(page);
   await swatch(page, "Forest").tap();
-  expect((await look(page)).theme).toBe("forest");
+  await expect.poll(async () => (await look(page)).theme).toBe("forest");
   expect(errors).toEqual([]);
 });
 
