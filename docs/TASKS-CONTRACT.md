@@ -33,17 +33,25 @@ Family realm only. The public demo has no route, no agent tool and no tab.
 6. **Deleting is real.** Lists and items are hard-deleted. There is no soft delete.
 7. **The agent acts on the speaker's own lists only**, even when the speaker is an adult
    who could open a child's list in the app.
-8. **Agent turns are logged.** A task title that passes through an agent turn is stored in
-   the household's turn log for 90 days, like any other tool result.
+8. **Agent turns are logged, and a turn that touched a list is personal.** A task title that
+   passes through an agent turn is stored in the household's turn log for 90 days, like any
+   other tool result. A turn in which any task tool ran, reads included, is marked personal
+   when it is stored: `GET /api/agent/turns` returns it only to the member who made it,
+   adults included, and it is never replayed into another member's conversation. The
+   maintainer's admin tools can still read the log.
 
 ## Limits
 
 | Limit | Value |
 |---|---|
-| Lists per owner | 10 |
+| Lists per owner | 10, hidden lists included |
 | Items per list | 30 |
 | List name | 1 to 60 characters after trimming |
 | Item title | 1 to 120 characters after trimming |
+
+The list limit counts lists an adult cannot see. An adult who is refused a new list for a
+child with fewer than ten visible can infer that hidden ones exist. That is accepted: the
+count is revealed, never a name or an item.
 
 ## Storage
 

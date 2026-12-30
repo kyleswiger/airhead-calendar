@@ -67,7 +67,7 @@ All in the family household's partition, `PK = HH#<householdId>`.
 |---|---|---|
 | `PUSHSUB#<memberId>#<subscriptionId>` | One device of one member | `entity="pushsub"`, `subscriptionId` (`ps_` + first 16 hex of SHA-256 of the endpoint), `memberId`, `endpoint`, `p256dh`, `auth`, `label` (up to 60 characters, or absent), `createdAt`, `lastOkAt`, `failures` (int) |
 | `REMINDERCFG` | Household settings | `entity="remindercfg"`, the settings below, `updatedBy`, `updatedAt` |
-| `REMINDED#<routineId>#<dueOn>` | "Already sent" marker | `entity="reminded"`, `sentAt`, `ttl` (epoch seconds, 90 days) |
+| `REMINDED#<routineId>#<dueOn>` | "Already sent" marker | `entity="reminded"`, `sentAt`. No `ttl`: an expired marker would allow a second reminder, and a household writes about a hundred of these small rows a year |
 | `PUSHTEST#<memberId>#<localDate>` | Test pushes a member asked for that day | `entity="pushtest"`, `sent` (int), `ttl` (2 days) |
 
 Limit: 10 subscriptions per member. Subscribing again from the same device replaces the
@@ -108,9 +108,9 @@ Runs every 15 minutes (EventBridge). For the family household:
 5. Return counts only: `{"due", "sent", "failed", "dropped", "skipped"}`.
 
 An overdue routine is reminded once, for its due date. Snoozing or completing it moves
-`due_on`, and the new date gets its own reminder. While a routine stays overdue the job
-renews its marker when under 30 days remain, so the marker's expiry cannot cause a second
-reminder.
+`due_on`, and the new date gets its own reminder. Markers never expire, so pausing a
+routine or switching reminders off for months cannot cause a second one. A database error
+on one routine's marker skips that routine, unsent, and the run carries on with the next.
 
 `due` and `skipped` count routines; `sent`, `failed` and `dropped` count devices. The job
 does not start a routine with under 35 seconds of its time left; the next run takes it.
