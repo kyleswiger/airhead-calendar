@@ -102,6 +102,9 @@ class Settings:
     import_model: str = "us.anthropic.claude-sonnet-4-6"
     import_effort: str = "medium"
     import_max_tokens: int = 32000
+    # Routine reminders (docs/REMINDERS-CONTRACT.md): off until both of these exist.
+    vapid_public_key: str | None = None
+    reminders_function: str | None = None
 
 
 @lru_cache(maxsize=1)
@@ -132,6 +135,8 @@ def get_settings() -> Settings:
         import_model=os.environ.get("AIRHEAD_IMPORT_MODEL") or agent_model,
         import_effort=os.environ.get("AIRHEAD_IMPORT_EFFORT") or "medium",
         import_max_tokens=_env_int("AIRHEAD_IMPORT_MAX_TOKENS", 32000),
+        vapid_public_key=os.environ.get("AIRHEAD_VAPID_PUBLIC_KEY") or None,
+        reminders_function=os.environ.get("AIRHEAD_REMINDERS_FUNCTION") or None,
     )
 
 
