@@ -379,7 +379,7 @@
    */
   background:
     linear-gradient(var(--surface-hi), var(--surface-hi)) 0 100% / 100% 0.8rem no-repeat local,
-    linear-gradient(to top, rgba(242, 244, 248, 0.3), transparent) 0 100% / 100% 0.8rem no-repeat scroll;
+    linear-gradient(to top, var(--more), transparent) 0 100% / 100% 0.8rem no-repeat scroll;
 }
 
 .phone .ph-chat .gate__actor {
