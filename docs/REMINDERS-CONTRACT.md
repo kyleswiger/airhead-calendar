@@ -172,8 +172,8 @@ Errors use the API's existing shape.
   reminders on.
 - `frontend/src/phone/remindersPolicy.ts`: the family realm and fixture mode, never the
   public demo. The section also needs `config.enabled`.
-- A "Reminders" section in the phone's Settings sheet: turn on for this device (asks for
-  permission from the tap), turn off, send a test. Where the browser has no Push API it
+- A "Reminders" card at the top of the phone's Routines tab, closed by default: turn on
+  for this device (asks for permission from the tap), turn off, send a test. Where the browser has no Push API it
   explains that on an iPhone or iPad the app must be added to the Home Screen first.
 - Adults also see the household settings: school days, the two times, no-school dates.
 - The kiosk shell has no reminders UI and never registers the service worker.

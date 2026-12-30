@@ -57,8 +57,7 @@ shows the five themes as labelled swatches, the current one marked. A tap applie
 once and stores it. The sheet is offered in every realm, the public demo included: a theme
 touches nothing but the device.
 
-The sheet has room for more sections; the reminders section (docs/REMINDERS-CONTRACT.md)
-is the second.
+The sheet takes more sections as children, for settings that come later.
 
 ## Out of scope
 
