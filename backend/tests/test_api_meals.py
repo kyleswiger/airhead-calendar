@@ -221,6 +221,30 @@ def test_an_error_never_quotes_the_meal(world: World) -> None:
     assert "Secret" not in json.dumps(payload)
 
 
+# json.dumps sends these escaped, which is how half an emoji arrives from a phone.
+@pytest.mark.parametrize("half", ["\ud83c", "\udf2e"])
+@pytest.mark.parametrize("field", ["title", "note"])
+def test_half_an_emoji_is_stored_as_a_question_mark(world: World, field: str, half: str) -> None:
+    status, payload = send("POST", MEALS, {**TACOS, field: f" Tacos {half} "})
+    assert (status, payload[field]) == (200, "Tacos ?")
+    status, payload = send("PATCH", f"{MEALS}/2026-08-06", {field: f"Chili {half}"})
+    assert (status, payload[field]) == (200, "Chili ?")
+    assert send("GET", MEALS, query=WEEK) == (200, {"meals": [payload]})
+
+
+def test_text_is_measured_after_cleaning(world: World) -> None:
+    assert send("POST", MEALS, {**TACOS, "title": "x" * 79 + "\ud83c"})[0] == 200
+    assert send("POST", MEALS, {**TACOS, "title": "x" * 80 + "\ud83c"})[0] == 422
+
+
+def test_a_whole_emoji_round_trips(world: World) -> None:
+    body = {"title": "Tacos \U0001f32e", "note": "\U0001f468\u200d\U0001f373 cooks"}
+    assert send("POST", MEALS, {**TACOS, **body})[0] == 200
+    status, payload = send("PATCH", f"{MEALS}/2026-08-06", body)
+    assert (status, payload["title"], payload["note"]) == (200, body["title"], body["note"])
+    assert send("GET", MEALS, query=WEEK) == (200, {"meals": [payload]})
+
+
 # --- changing and clearing ---------------------------------------------------
 
 
