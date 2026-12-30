@@ -5,25 +5,17 @@
  *  - 28px (1.75rem) is the floor for anything that carries meaning. Nothing
  *    smaller than that is allowed to be the only place a fact appears.
  *  - Tap targets are sized for a finger, not a mouse: 4.5rem minimum.
+ *
+ * No color values here: they are variables, set per theme in theme/themes.css.
  */
 
-:root {
-  --bg: #12141a;
-  --fg: #f2f4f8;
-  --muted: #8b93a7;
-  --line: #262a35;
-  --surface: #181b23;
-  --surface-hi: #1f232d;
-  --warn: #e0af68;
-  --danger: #f7768e;
-  --ok: #9ece6a;
+@import "./theme/themes.css";
 
+:root {
   /* Meaningful type never goes below --fs-min. */
   --fs-min: 1.75rem; /* 28px */
   --fs-body: 2rem;
   --fs-title: 2.375rem;
-
-  color-scheme: dark;
 }
 
 * {
@@ -615,7 +607,7 @@ button {
   width: 18rem;
   height: 2.75rem;
   border-radius: 0.3rem;
-  background: rgba(242, 244, 248, 0.06);
+  background: var(--track);
   overflow: hidden;
 }
 
@@ -761,7 +753,7 @@ button {
   flex: 1 1 0;
   min-width: 0;
   border-radius: 0.3rem;
-  background: rgba(242, 244, 248, 0.05);
+  background: var(--track-week);
 }
 
 .week__bar {
@@ -894,7 +886,7 @@ button {
 .chat-scrim {
   position: fixed;
   inset: 0;
-  background: rgba(9, 10, 14, 0.55);
+  background: var(--scrim);
 }
 
 .chat {
@@ -909,7 +901,7 @@ button {
   flex-direction: column;
   background: var(--surface);
   border-left: 1px solid var(--line);
-  box-shadow: -2rem 0 5rem rgba(0, 0, 0, 0.5);
+  box-shadow: -2rem 0 5rem var(--shadow);
 }
 
 .chat__head {
@@ -1208,7 +1200,7 @@ button {
 }
 
 .gate__btn--danger:hover {
-  background: rgba(247, 118, 142, 0.14);
+  background: var(--danger-hover);
 }
 
 /* ---------------------------------------------------------- due rows -- */
@@ -1353,7 +1345,7 @@ button.row--due:focus-visible {
    Three signals, none of them colour alone. */
 .rtn--overdue {
   border-left-color: var(--danger);
-  background: rgba(247, 118, 142, 0.08);
+  background: var(--danger-tint);
 }
 
 .rtn--due-soon {
@@ -1586,10 +1578,6 @@ button.row--due:focus-visible {
   width: 9rem;
   font-variant-numeric: tabular-nums;
   text-align: center;
-}
-
-.rtn-add__input--date {
-  color-scheme: dark;
 }
 
 .rtn-add__unit {

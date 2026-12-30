@@ -13,6 +13,7 @@ import { PhoneAgenda } from "./PhoneAgenda";
 import { PhoneChat } from "./PhoneChat";
 import { PhoneHeader } from "./PhoneHeader";
 import { PhoneTabs } from "./PhoneTabs";
+import { SettingsSheet } from "./SettingsSheet";
 import { TodayGlance } from "./TodayGlance";
 import { useKeyboardViewport } from "./useKeyboardViewport";
 import { voiceAllowed } from "./voicePolicy";
@@ -107,6 +108,23 @@ export function PhoneApp({
     feedbackButton.current?.focus();
   }, [feedbackOpen, keyboardOpen]);
 
+  // So do the settings, on the same terms.
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const returnToSettings = useRef(false);
+  const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const closeSettings = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    returnToSettings.current = true;
+    setSettingsOpen(false);
+  }, []);
+  useEffect(() => {
+    if (settingsOpen || keyboardOpen || !returnToSettings.current) return;
+    returnToSettings.current = false;
+    if (document.activeElement !== document.body) return;
+    settingsButton.current?.focus();
+  }, [settingsOpen, keyboardOpen]);
+
   // The import review covers everything too, on the same terms.
   const allowed = importAllowed(realm, usingFixture);
   const { config, items } = useImports(allowed, agenda.reload);
@@ -126,7 +144,7 @@ export function PhoneApp({
     shellRef.current?.querySelector<HTMLElement>(`[data-import="${CSS.escape(reviewed.current)}"]`)?.focus();
     reviewed.current = null;
   }, [reviewKey]);
-  const covered = feedbackOpen || review !== undefined;
+  const covered = feedbackOpen || settingsOpen || review !== undefined;
 
   const exit = useCallback(() => {
     forgetFeedbackNotes();
@@ -150,6 +168,8 @@ export function PhoneApp({
           {...(feedbackAllowed(realm, usingFixture)
             ? { onFeedback: openFeedback, feedbackRef: feedbackButton }
             : {})}
+          onSettings={openSettings}
+          settingsRef={settingsButton}
         />
 
         <main className="ph-main">
@@ -191,6 +211,7 @@ export function PhoneApp({
       {feedbackOpen ? (
         <FeedbackSheet actor={members.get(actorId)} actorId={actorId} onClose={closeFeedback} />
       ) : null}
+      {settingsOpen ? <SettingsSheet onClose={closeSettings} /> : null}
       {review !== undefined ? (
         <ImportReview key={review.key} item={review} members={members} actorId={actorId} onClose={closeReview} />
       ) : null}

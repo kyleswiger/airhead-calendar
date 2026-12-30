@@ -1,0 +1,124 @@
+/*
+ * Color themes (docs/THEMES-CONTRACT.md). Every color the app uses that is not
+ * a member's own is a variable, and this file is the only place they get values.
+ *
+ * `html[data-theme]` is set before first paint by the script in index.html, then
+ * by theme.ts. `[data-theme-swatch]` gives one element another theme's colors, so
+ * the picker can show a theme that is not the current one.
+ *
+ * Adding a theme: a block here, a line in themes.ts, its id in index.html.
+ * warn, danger and ok keep their meaning in every theme; a light one only gets
+ * darker versions, because they are also used as text.
+ */
+
+/* On :root too, so a page the script never reached still has the default. */
+:root,
+html[data-theme="dark"],
+[data-theme-swatch="dark"] {
+  color-scheme: dark;
+  --theme-bar: #12141a; /* the browser's own bar: <meta name="theme-color"> */
+  --bg: #12141a;
+  --fg: #f2f4f8;
+  --muted: #8b93a7;
+  --line: #262a35;
+  --surface: #181b23;
+  --surface-hi: #1f232d;
+  --warn: #e0af68;
+  --danger: #f7768e;
+  --ok: #9ece6a;
+  --track: rgba(242, 244, 248, 0.06); /* the empty part of a busy bar */
+  --track-week: rgba(242, 244, 248, 0.05);
+  --more: rgba(242, 244, 248, 0.3); /* "scroll for more" on an edge */
+  --scrim: rgba(9, 10, 14, 0.55);
+  --shadow: rgba(0, 0, 0, 0.5);
+  --danger-hover: rgba(247, 118, 142, 0.14);
+  --danger-tint: rgba(247, 118, 142, 0.08);
+}
+
+html[data-theme="light"],
+[data-theme-swatch="light"] {
+  color-scheme: light;
+  --theme-bar: #f5f6f9;
+  --bg: #f5f6f9;
+  --fg: #171a21;
+  --muted: #545c6e;
+  --line: #d0d5df;
+  --surface: #ffffff;
+  --surface-hi: #e7eaf1;
+  --warn: #855000;
+  --danger: #b3203c;
+  --ok: #37670f;
+  --track: rgba(23, 26, 33, 0.08);
+  --track-week: rgba(23, 26, 33, 0.07);
+  --more: rgba(23, 26, 33, 0.3);
+  --scrim: rgba(23, 26, 33, 0.4);
+  --shadow: rgba(23, 26, 33, 0.25);
+  --danger-hover: rgba(179, 32, 60, 0.12);
+  --danger-tint: rgba(179, 32, 60, 0.07);
+}
+
+html[data-theme="midnight"],
+[data-theme-swatch="midnight"] {
+  color-scheme: dark;
+  --theme-bar: #060a17;
+  --bg: #060a17;
+  --fg: #e9eefc;
+  --muted: #8c9ac0;
+  --line: #1d294b;
+  --surface: #0c142b;
+  --surface-hi: #142042;
+  --warn: #e0af68;
+  --danger: #f7768e;
+  --ok: #9ece6a;
+  --track: rgba(233, 238, 252, 0.08);
+  --track-week: rgba(233, 238, 252, 0.07);
+  --more: rgba(233, 238, 252, 0.3);
+  --scrim: rgba(3, 5, 12, 0.6);
+  --shadow: rgba(0, 0, 0, 0.5);
+  --danger-hover: rgba(247, 118, 142, 0.14);
+  --danger-tint: rgba(247, 118, 142, 0.08);
+}
+
+html[data-theme="forest"],
+[data-theme-swatch="forest"] {
+  color-scheme: dark;
+  --theme-bar: #0d1a13;
+  --bg: #0d1a13;
+  --fg: #eef6f0;
+  --muted: #90ab9b;
+  --line: #24392d;
+  --surface: #13241b;
+  --surface-hi: #1a3024;
+  --warn: #e0af68;
+  --danger: #f98a9e;
+  --ok: #9ece6a;
+  --track: rgba(238, 246, 240, 0.07);
+  --track-week: rgba(238, 246, 240, 0.06);
+  --more: rgba(238, 246, 240, 0.3);
+  --scrim: rgba(5, 11, 8, 0.58);
+  --shadow: rgba(0, 0, 0, 0.5);
+  --danger-hover: rgba(249, 138, 158, 0.14);
+  --danger-tint: rgba(249, 138, 158, 0.08);
+}
+
+html[data-theme="sand"],
+[data-theme-swatch="sand"] {
+  color-scheme: light;
+  --theme-bar: #f4ecdd;
+  --bg: #f4ecdd;
+  --fg: #2b2318;
+  --muted: #655741;
+  --line: #d9cab0;
+  --surface: #fcf7ec;
+  --surface-hi: #e8dcc5;
+  --warn: #7d4700;
+  --danger: #a3242f;
+  --ok: #3f5f14;
+  --track: rgba(43, 35, 24, 0.09);
+  --track-week: rgba(43, 35, 24, 0.08);
+  --more: rgba(43, 35, 24, 0.3);
+  --scrim: rgba(43, 35, 24, 0.4);
+  --shadow: rgba(43, 35, 24, 0.25);
+  --danger-hover: rgba(163, 36, 47, 0.12);
+  --danger-tint: rgba(163, 36, 47, 0.07);
+}

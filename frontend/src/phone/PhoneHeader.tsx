@@ -19,6 +19,9 @@ interface PhoneHeaderProps {
   /** Opens the feedback form. Absent where feedback is not offered (`feedbackPolicy.ts`). */
   onFeedback?: () => void;
   feedbackRef?: Ref<HTMLButtonElement>;
+  /** Opens this device's settings. In every realm: they touch nothing but the device. */
+  onSettings: () => void;
+  settingsRef?: Ref<HTMLButtonElement>;
 }
 
 /**
@@ -40,6 +43,8 @@ export function PhoneHeader({
   fetchedAt,
   onFeedback,
   feedbackRef,
+  onSettings,
+  settingsRef,
 }: PhoneHeaderProps) {
   return (
     <header className="ph-head">
@@ -76,6 +81,9 @@ export function PhoneHeader({
             Feedback
           </button>
         ) : null}
+        <button type="button" className="ph-head__settings" ref={settingsRef} aria-haspopup="dialog" onClick={onSettings}>
+          Settings
+        </button>
       </div>
     </header>
   );
