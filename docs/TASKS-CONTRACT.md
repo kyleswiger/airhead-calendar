@@ -72,8 +72,14 @@ The repo lives in `backend/src/airhead/repo/tasks.py` with both backends, like
 - An adult may create a list for a minor (`ownerMemberId`). It is created with
   `adultsCanSee = true`. Nobody may create a list for another adult. A minor may create
   lists only for themself.
-- `adultsCanSee` on a minor's list can be changed only by an adult. On an adult's list only
-  the owner can change it. `canChangeSharing` in the response says which applies.
+- On a minor's list, an adult who has access may set `adultsCanSee` to false, which gives
+  the child privacy: every adult then gets `404` for it. The child may set it back to true
+  and may never set it to false. So hiding can be undone, by the child only.
+- On an adult's list only the owner can change `adultsCanSee`.
+- `canChangeSharing` in the response says whether the actor may change it right now: an
+  adult with access, or a minor owner whose list is currently hidden.
+- An adult creating a child's list with `adultsCanSee: false` is `422`; hide it afterwards
+  instead. A minor asking for false is `403`. Sending the value already stored is accepted.
 - Lists are returned in this order: the actor's own first, then by owner display name; then
   `morning`, `anytime`, `evening`; then by `createdAt`.
 
@@ -122,14 +128,16 @@ today on every read.
 
 Errors use the API's existing error shape (`api/errors.py`): `400`/`422` for a bad body,
 `403` for a sharing change the actor may not make or a list created for someone they may
-not create for, `404` for a list or item that is missing or not theirs, `409` when a limit
-is reached.
+not create for, `404` for a list or item that is missing or not theirs, `409` with code
+`limit_reached` when a limit is reached, and `409` with code `conflict` when a write lost
+the race on all three attempts.
 
 ## Agent tools
 
 Present only in the family realm (`ToolContext.tasks` is set), with a prompt section
 (`airhead.agent.task_tools.PROMPT`) on the same condition. All of them work on lists owned
-by the speaker. None needs a confirmation gate except `delete_task_list`.
+by the speaker: the agent's service is built for the speaker's own lists only, so no tool
+can reach a child's list. None needs a confirmation gate except `delete_task_list`.
 
 | Tool | Does |
 |---|---|

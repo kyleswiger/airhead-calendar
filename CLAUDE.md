@@ -2,20 +2,25 @@
 
 Family calendar for a wall-mounted kitchen touchscreen: relevance tiers (work noise collapses to a
 busy band) + an agentic chat interface (Claude via Bedrock). Public repo, no deployment values committed.
-Spec: `docs/PRD.md`; queue: `docs/ROADMAP.md`; contracts: `docs/M1-CONTRACT.md`, `docs/M2-CONTRACT.md`, `docs/ROUTINES-CONTRACT.md`, `docs/FEEDBACK-CONTRACT.md`, `docs/FEEDBACK-TRIAGE-CONTRACT.md`, `docs/IMPORT-CONTRACT.md`.
+Spec: `docs/PRD.md`; queue: `docs/ROADMAP.md`; contracts: `docs/M1-CONTRACT.md`, `docs/M2-CONTRACT.md`, `docs/ROUTINES-CONTRACT.md`, `docs/FEEDBACK-CONTRACT.md`, `docs/FEEDBACK-TRIAGE-CONTRACT.md`, `docs/IMPORT-CONTRACT.md`,
+`docs/THEMES-CONTRACT.md`, `docs/REMINDERS-CONTRACT.md`, `docs/TASKS-CONTRACT.md`, `docs/MEALS-CONTRACT.md`.
 
 ## Layout
 - `backend/` — Python 3.12+, FastAPI + Mangum. `src/airhead/`: `api/` (routes, `deps.py` = env Settings),
   `agent/` (prompt, tool loop, tools), `repo/` (`sqlite.py` / `dynamo.py` behind `base.py`, `turns.py`),
   `routines/`, `imports/` (calendar import: service, fetcher, extractor, worker; shared types in `types.py`),
   `triage/` (feedback triage: worker, paraphrase, scrub, outbox, and the `intake` CLI that CI runs),
+  `tasks/` (personal task lists), `meals/` (meal plan, `portions.py` arithmetic), `reminders/` (routine push
+  reminders: `webpush.py`, schedule, worker `airhead.reminders.worker.handler`); each of the three keeps its
+  repo in `repo/<name>.py`, its routes in `api/<name>.py` and (tasks, meals) its agent tools in `agent/<name>_tools.py`,
   `domain.py`, `recurrence.py`, `handler.py` (Lambda entry `airhead.handler.handler`; the import worker's is
   `airhead.imports.worker.handler`).
 - `frontend/` — Vite + React 19 + TS. `src/api.ts` picks real API vs bundled fixtures.
   Two shells in one bundle: kiosk (`App.tsx` + `components/` + `index.css`) and phone (`src/phone/`),
-  chosen by `lib/surface.ts`. `public/` = manifest + icons. `e2e/` = Playwright smoke suite.
-- `infra/` — Terraform, single stack (S3+CloudFront site, DynamoDB, 4 Lambdas, HTTP API, Cognito, SNS feedback topic,
-  import upload bucket, GitHub OIDC role).
+  chosen by `lib/surface.ts`. `src/theme/` = the color themes, `src/meals/` = meal plan client shared by both shells.
+  `public/` = manifest + icons + `sw.js` (push only). `e2e/` = Playwright smoke suite.
+- `infra/` — Terraform, single stack (S3+CloudFront site, DynamoDB, 5 Lambdas, HTTP API, Cognito, SNS feedback topic,
+  import upload bucket, the reminders schedule, GitHub OIDC role).
 - `kiosk/` — placeholder README only (M5). `deploy.sh` — manual frontend ship from TF outputs.
 
 ## Commands (lint/test/typecheck/validate mirror ci.yml)
@@ -40,7 +45,7 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
 - `ci.yml` (PR + push main): backend ruff/pytest on py3.13, frontend typecheck+build+Playwright smoke on node 22,
   terraform fmt/validate (TF 1.9.6, no creds).
 - `deploy.yml` (push to main, or `workflow_dispatch` = ship both): paths-filtered. Backend → builds
-  once, `update-function-code` on `airhead-api`, `airhead-agent` and (once applied) `airhead-import` and `airhead-feedback-triage`. Frontend → resolves API URL /
+  once, `update-function-code` on `airhead-api`, `airhead-agent` and (once applied) `airhead-import`, `airhead-feedback-triage` and `airhead-reminders`. Frontend → resolves API URL /
   bucket (`airhead-site-<account>`) / CloudFront id (by comment) from the live account, builds, syncs S3,
   invalidates. **Merge to main = prod deploy; no approval gate, no staging env.**
 - `release.yml`: release-please (`simple`) on main → release PRs + `CHANGELOG.md`.
@@ -65,6 +70,9 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
   `AIRHEAD_IMPORT_MODEL`, `AIRHEAD_IMPORT_EFFORT`, `AIRHEAD_IMPORT_MAX_TOKENS`; on the triage function
   `AIRHEAD_TRIAGE_MODEL`, `AIRHEAD_TRIAGE_MAX_TOKENS`; and `AIRHEAD_TRIAGE_FUNCTION` on the api function, which no
   code reads (it records that `infra/triage.tf` is applied, for `deploy.yml` and `feedback.yml`).
+  Reminders: `AIRHEAD_VAPID_PUBLIC_KEY` and `AIRHEAD_REMINDERS_FUNCTION` on the api function (both unset =
+  reminders off), and on the reminders function `AIRHEAD_VAPID_PUBLIC_KEY`, `AIRHEAD_VAPID_PRIVATE_KEY_PARAM`,
+  `AIRHEAD_VAPID_SUBJECT` plus the table, timezone, log level, backend and family household id.
   Local-only: `AIRHEAD_SQLITE_PATH`, `AIRHEAD_IMPORT_FAKE=1` (canned import drafts, no model or network).
 - Two realms, one app: `/api/*` = public demo (`hh_1`), `/family/api/*` = private household behind
   the Cognito JWT authorizer (`infra/cognito.tf`, `api.tf`). `deps.get_household_id` picks the realm
@@ -125,3 +133,24 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
   PR or comment text must not have `id-token: write`; `feedback.yml`'s `groom` job has none on purpose and
   uses `GITHUB_TOKEN`, so its roadmap PR needs a close and reopen before its required checks run.
 - Stacked PRs: delete the base branch on merge so GitHub retargets the child PR.
+- Task lists, meals and reminders are family-realm only, like feedback: a route dependency answers `403` on
+  the demo, and the agent's task and meal tools and prompt sections are absent there (not refused), which also
+  keeps the demo's cached prompt prefix unchanged. Where the phone shows them: `tasksPolicy.ts`,
+  `mealsPolicy.ts`, `remindersPolicy.ts` (family + fixture, never the public demo).
+- Task lists (`docs/TASKS-CONTRACT.md`): access is checked in `tasks/service.py` before anything is returned and
+  no access looks like no list (`404`). Never add a route or tool that reads a list around the service, and
+  never log a task title.
+- Meal portions (`docs/MEALS-CONTRACT.md`): the numbers in a reply come from `meals/portions.py` through the
+  `portion_plan` tool, never from the model. No recipe text is stored or committed.
+- Reminders (`docs/REMINDERS-CONTRACT.md`) are off until `infra/reminders.tf` is applied with `vapid_public_key`
+  set. The private key is an SSM SecureString created by hand (`aws ssm put-parameter`), never a Terraform
+  resource, and only the reminders role can read it. The job posts only to the push-service hosts on the
+  allow-list in `reminders/webpush.py`; never widen it for a test. One reminder per routine per due date: the
+  marker is written before the send.
+- `frontend/public/sw.js` is the one `public/` file that is not `immutable`: `deploy.yml` and `deploy.sh` ship it
+  `no-cache`, and it is registered with `updateViaCache: "none"`. It has no `fetch` handler; keep it that way.
+- Themes (`docs/THEMES-CONTRACT.md`): a new theme needs a block in `src/theme/themes.css`, a line in
+  `themes.ts` and its id in the inline script in `index.html`. That script repeats the phone-or-kiosk rule of
+  `lib/surface.ts`; change both together. New CSS takes every color from the theme variables, never a hex value.
+- Playwright uses port 4173 and reuses a running server locally. With several worktrees, run it as
+  `flock /tmp/airhead-e2e.lock env CI=1 npm run test:e2e` so one tree never tests another's build.

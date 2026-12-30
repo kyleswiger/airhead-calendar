@@ -38,9 +38,11 @@ solve *signal*. That's the gap.
 
 **Non-goals (v1)**
 - Writing back to external calendars (v2 — schema and adapter interface are built for it now).
-- Task lists, daily chores, meal planning, shopping lists, photo frame mode. (*Occasional*
+- Shopping lists, chores with approval or a tally, photo frame mode. (*Occasional*
   routines — "when did we last change the cabin air filter?" — are in scope as of
-  2026-09-20; see §6.4 and `docs/ROUTINES-CONTRACT.md`.)
+  2026-09-20; see §6.4 and `docs/ROUTINES-CONTRACT.md`. Personal task lists and meal
+  planning were non-goals until 2026-12-30, when the owner lifted both for the family
+  household; see `docs/TASKS-CONTRACT.md` and `docs/MEALS-CONTRACT.md`.)
 - Multi-household / multi-tenant. One household, hardcoded roster of 3.
 - Free/busy negotiation with people outside the household.
 
