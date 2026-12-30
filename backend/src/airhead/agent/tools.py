@@ -127,11 +127,20 @@ class ToolContext:
     feedback: FeedbackChannel | None = None
     # Starts calendar imports. None (the demo, or not set up) = no `start_import` tool.
     imports: ImportStarter | None = None
+    # Personal task lists (docs/TASKS-CONTRACT.md): an `airhead.tasks.service.TaskService`.
+    # None (the public demo) = no task tools.
+    tasks: Any | None = None
+    # Meal planning (docs/MEALS-CONTRACT.md): an `airhead.meals.service.MealService`.
+    # None (the public demo) = no meal tools.
+    meals: Any | None = None
     # What the person typed, this turn and in the replayed turns before it. Never tool
     # results, replies or calendar text: `start_import` trusts links found here.
     typed: tuple[str, ...] = ()
     outcomes: list[ToolOutcome] = field(default_factory=list)
     pending: PendingConfirmation | None = None
+    # A task tool ran, so this turn may quote the speaker's lists: the turn log shows it
+    # to nobody else (docs/TASKS-CONTRACT.md, rules 2 and 3).
+    personal: bool = False
     # Call ids whose gate answer has already been acted on this turn, mapped to
     # the outcome that was recorded — the double-execution guard. A model that
     # re-issues a settled call gets a tool result describing what actually
@@ -1222,7 +1231,13 @@ def settle_confirmation(ctx: ToolContext) -> ToolOutcome | None:
             args.get("category"),
         ),
     }
-    if "event_id" not in args and "routine_id" not in args:
+    if ctx.tasks is not None:
+        from airhead.agent import task_tools
+
+        replays["delete_task_list"] = lambda: task_tools.delete_task_list_gated(
+            ctx, str(args["list_id"])
+        )
+    if "event_id" not in args and "routine_id" not in args and "list_id" not in args:
         # A pending row persisted before args were stored loads back with
         # args={} — nothing safe to replay. Fall back to the legacy path (do
         # not settle), so the model's re-issue can still carry the write.
@@ -1682,6 +1697,13 @@ def build_tools(ctx: ToolContext) -> list[Any]:
 
         import_tools.append(start_import)
 
+    # Same rule again: absent, not refused, on the demo. Imported here because both
+    # modules import this one for `_safe`, `_read` and the gate.
+    from airhead.agent import meal_tools, task_tools
+
+    task_list_tools: list[Any] = task_tools.build(ctx) if ctx.tasks is not None else []
+    meal_plan_tools: list[Any] = meal_tools.build(ctx) if ctx.meals is not None else []
+
     # Stable order: the tool list renders ahead of the system prompt, so a
     # reshuffle here silently invalidates the whole cached prefix.
     return [
@@ -1704,4 +1726,7 @@ def build_tools(ctx: ToolContext) -> list[Any]:
         unmerge,
         update_event,
         update_routine,
+        # After everything else, so the demo's prefix is what it was before these existed.
+        *task_list_tools,
+        *meal_plan_tools,
     ]

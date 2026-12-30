@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 
 import type { RoutinesState } from "../hooks/useRoutines";
 import type { MemberIndex } from "../lib/agenda";
@@ -11,9 +11,11 @@ interface RoutinesPanelProps {
   members: MemberIndex;
   today: string;
   onClose: () => void;
+  /** Shown above the list, inside the dialog, so keyboards and screen readers reach it. */
+  lead?: ReactNode;
 }
 
-const FOCUSABLE = "button:not([disabled]), input:not([disabled]), [href]";
+const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([disabled]), [href]";
 
 /**
  * The routines list as a mode over the day view, same shape as ChatPanel: the
@@ -21,7 +23,7 @@ const FOCUSABLE = "button:not([disabled]), input:not([disabled]), [href]";
  * return, focus stays inside. Nothing here computes a due date - every label
  * restates a field the server sent.
  */
-export function RoutinesPanel({ routines, members, today, onClose }: RoutinesPanelProps) {
+export function RoutinesPanel({ routines, members, today, onClose, lead }: RoutinesPanelProps) {
   const { routines: list, status, error, busyId, recent } = routines;
   const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -98,6 +100,7 @@ export function RoutinesPanel({ routines, members, today, onClose }: RoutinesPan
         </header>
 
         <div className="routines__body">
+          {lead}
           {error !== null ? (
             <p className="routines__error" role="alert">
               {error}

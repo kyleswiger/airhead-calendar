@@ -242,6 +242,10 @@ def agent_turn(
             cache_read_input_tokens=result.usage.cache_read_input_tokens,
         ),
         confirmed_call_id=body.confirm.call_id if body.confirm is not None else None,
+        # Sticky: the history replayed into a later turn still holds the list, so the
+        # model can quote it, or be told a delete was declined, without any task tool.
+        personal=bool(getattr(result, "personal", False))
+        or (previous is not None and previous.personal),
     )
     turns.put(turn)
 
@@ -280,7 +284,11 @@ def list_turns(
     # reply can quote an adults-only event that the query layer would never have shown
     # a minor directly, so a minor sees only their own turns.
     member_id = None if actor.is_adult else actor.member_id
-    recent = turns.list_recent(household_id, member_id=member_id, limit=limit)
+    # A turn about somebody's task lists is theirs alone, whoever asks: `viewer` keeps
+    # every other member's personal turns out (docs/TASKS-CONTRACT.md, rules 2 and 3).
+    recent = turns.list_recent(
+        household_id, viewer=actor.member_id, member_id=member_id, limit=limit
+    )
     return TurnsResponse(turns=[_turn_out(t) for t in recent])
 
 

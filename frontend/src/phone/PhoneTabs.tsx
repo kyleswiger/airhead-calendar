@@ -4,6 +4,8 @@ import type { PhoneTab } from "./contract";
 
 interface PhoneTabsProps {
   tab: PhoneTab;
+  /** Whether personal task lists may be shown at all (`tasksPolicy.ts`). */
+  tasks: boolean;
   onSelect: (tab: PhoneTab) => void;
   /** The agent is waiting on a yes/no from the person. */
   askPending: boolean;
@@ -41,22 +43,28 @@ const ICONS: Record<PhoneTab, ReactNode> = {
       <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4" />
     </svg>
   ),
+  tasks: (
+    <svg {...ICON_PROPS}>
+      <path d="M3.5 6.5l1.8 1.8 3-3.3M3.5 16.5l1.8 1.8 3-3.3M12 7h8.5M12 17h8.5" />
+    </svg>
+  ),
 };
 
 const TABS: readonly { id: PhoneTab; label: string }[] = [
   { id: "ask", label: "Ask" },
   { id: "agenda", label: "Agenda" },
   { id: "routines", label: "Routines" },
+  { id: "tasks", label: "Lists" },
 ];
 
-/** Three destinations at the bottom, where a thumb reaches. Ask is home. */
-export function PhoneTabs({ tab, onSelect, askPending, askBusy }: PhoneTabsProps) {
+/** The destinations at the bottom, where a thumb reaches. Ask is home. */
+export function PhoneTabs({ tab, tasks, onSelect, askPending, askBusy }: PhoneTabsProps) {
   // The badge matters only when the conversation is out of sight.
   const badge = tab !== "ask" ? (askPending ? "pending" : askBusy ? "busy" : null) : null;
 
   return (
     <nav className="ph-tabs" aria-label="Sections">
-      {TABS.map(({ id, label }) => (
+      {TABS.filter(({ id }) => id !== "tasks" || tasks).map(({ id, label }) => (
         <button
           key={id}
           type="button"

@@ -14,7 +14,15 @@ import type { AgentAction, PendingConfirmation } from "../types";
  * unknown tool is treated as a write and triggers a re-fetch, because a
  * needless refresh is cheap and a stale kitchen screen is the actual failure.
  */
-const READ_TOOLS: ReadonlySet<string> = new Set(["get_agenda", "find_conflicts", "list_members"]);
+const READ_TOOLS: ReadonlySet<string> = new Set([
+  "get_agenda",
+  "find_conflicts",
+  "list_members",
+  // Meals and personal lists (docs/MEALS-CONTRACT.md, docs/TASKS-CONTRACT.md).
+  "get_meals",
+  "portion_plan",
+  "list_my_tasks",
+]);
 
 /** Sends a note to the maintainer. It changes nothing on the calendar. */
 const NOTE_TOOL = "send_feedback";
@@ -22,7 +30,25 @@ const NOTE_TOOL = "send_feedback";
 /** Starts reading a shared calendar. It only proposes events; nothing is written until a person approves. */
 const IMPORT_TOOL = "start_import";
 
-const NOT_CALENDAR_WRITES: ReadonlySet<string> = new Set([...READ_TOOLS, NOTE_TOOL, IMPORT_TOOL]);
+/** Changes to the speaker's own task lists, which are never on the calendar (docs/TASKS-CONTRACT.md). */
+const LIST_TOOLS: ReadonlySet<string> = new Set([
+  "create_task_list",
+  "add_task",
+  "set_task_done",
+  "remove_task",
+  "delete_task_list",
+]);
+
+/** Changes to the dinner plan: shown beside the calendar, never an event on it (docs/MEALS-CONTRACT.md). */
+const MEAL_TOOLS: ReadonlySet<string> = new Set(["set_meal", "clear_meal"]);
+
+const NOT_CALENDAR_WRITES: ReadonlySet<string> = new Set([
+  ...READ_TOOLS,
+  ...LIST_TOOLS,
+  ...MEAL_TOOLS,
+  NOTE_TOOL,
+  IMPORT_TOOL,
+]);
 
 /** The server's own word that the write landed. */
 export function isApplied(action: AgentAction): boolean {
@@ -34,15 +60,25 @@ export function isNoteSent(action: AgentAction): boolean {
   return action.status === "ok" && action.tool === NOTE_TOOL;
 }
 
+/** The server's own word that one of the speaker's task lists changed. */
+export function isListChange(action: AgentAction): boolean {
+  return action.status === "ok" && LIST_TOOLS.has(action.tool);
+}
+
+/** The server's own word that a planned dinner changed. */
+export function isMealChange(action: AgentAction): boolean {
+  return action.status === "ok" && MEAL_TOOLS.has(action.tool);
+}
+
 /** The id of the calendar import this action started, or null if it did not start one. */
 export function startedImport(action: AgentAction): string | null {
   if (action.status !== "ok" || action.tool !== IMPORT_TOOL) return null;
   return action.detail !== undefined && action.detail.length > 0 ? action.detail : null;
 }
 
-/** True when the day on screen is now out of date and must be re-fetched. */
+/** True when the day on screen, its dinner line included, is now out of date and must be re-fetched. */
 export function hasAppliedWrite(actions: readonly AgentAction[]): boolean {
-  return actions.some(isApplied);
+  return actions.some((action) => isApplied(action) || isMealChange(action));
 }
 
 /**

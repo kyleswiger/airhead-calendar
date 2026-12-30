@@ -1,13 +1,16 @@
 import { barGeometry, busyRows, compareEvents, eventRows, type MemberIndex } from "../lib/agenda";
 import { safeColor, withAlpha } from "../lib/color";
 import { dayOfMonth, formatTime, formatWeekdayShort, pluralize } from "../lib/format";
+import type { MealIndex } from "../meals/format";
 import type { AgendaDay } from "../types";
+import { DinnerLine } from "./DinnerLine";
 import { MemberTag } from "./MemberTag";
 
 interface WeekViewProps {
   days: AgendaDay[];
   members: MemberIndex;
   today: string;
+  meals: MealIndex;
 }
 
 /**
@@ -18,7 +21,7 @@ interface WeekViewProps {
  * accessible name, and the day view remains the place the number is legible,
  * so nothing is actually hidden from anyone.
  */
-export function WeekView({ days, members, today }: WeekViewProps) {
+export function WeekView({ days, members, today, meals }: WeekViewProps) {
   return (
     <section className="week" aria-label="Week view">
       {days.map((day) => {
@@ -97,6 +100,8 @@ export function WeekView({ days, members, today }: WeekViewProps) {
                 </li>
               ))}
             </ul>
+
+            <DinnerLine date={day.date} meals={meals} />
           </div>
         );
       })}

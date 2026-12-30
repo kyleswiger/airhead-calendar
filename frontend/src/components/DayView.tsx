@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { orderedRows, type MemberIndex } from "../lib/agenda";
 import { formatMonthDayLong, formatWeekdayLong } from "../lib/format";
 import type { AgendaDay } from "../types";
@@ -12,14 +14,17 @@ interface DayViewProps {
   heading?: string;
   /** Tap-to-complete for rows that are a routine's due event. */
   onCompleteRoutine?: (routineId: string) => void;
+  /** The day's dinner line, under the heading. */
+  dinner?: ReactNode;
 }
 
-export function DayView({ day, members, heading, onCompleteRoutine }: DayViewProps) {
+export function DayView({ day, members, heading, onCompleteRoutine, dinner }: DayViewProps) {
   const rows = orderedRows(day, members);
 
   return (
     <section className="day" aria-label={`${formatWeekdayLong(day.date)} ${formatMonthDayLong(day.date)}`}>
       {heading !== undefined ? <h2 className="day__heading">{heading}</h2> : null}
+      {dinner}
       {rows.length === 0 ? (
         <p className="day__empty">Nothing scheduled.</p>
       ) : (

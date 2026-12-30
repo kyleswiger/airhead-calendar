@@ -58,6 +58,7 @@ module "github_actions" {
         aws_lambda_function.agent.arn,
         aws_lambda_function.imports.arn,
         aws_lambda_function.triage.arn,
+        aws_lambda_function.reminders.arn,
       ]
     },
     {

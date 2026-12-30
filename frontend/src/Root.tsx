@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 
 import {
   DEMO_MEMBER_ID,
@@ -13,6 +13,8 @@ import { App } from "./App";
 import { hasSession, onSessionLost, signOut } from "./auth";
 import { Launch } from "./components/Launch";
 import { clearAgendaCache } from "./hooks/useAgenda";
+import { useSurface } from "./lib/surface";
+import { applyTheme } from "./theme/theme";
 
 const ACTOR_KEY = "airhead.member.family";
 
@@ -65,6 +67,11 @@ function initialScreen(): Screen {
 
 export function Root() {
   const [screen, setScreen] = useState<Screen>(initialScreen);
+
+  // A stored theme is for the phone shell only, so a window that flips between
+  // shells changes theme with it. In a layout effect: never a frame of the wrong one.
+  const surface = useSurface();
+  useLayoutEffect(() => applyTheme(surface), [surface]);
 
   const enterFamily = useCallback(() => {
     setRealm("family");

@@ -9,6 +9,9 @@ dependencies = [
     # exposes `beta.messages.tool_runner`, which runner.py drives.
     "anthropic[bedrock]>=0.120",
     "boto3>=1.35",
+    # Web Push encryption and signing (reminders/webpush.py). Compiled, with aarch64
+    # wheels that build-lambda.sh picks up like pydantic-core's.
+    "cryptography>=44",
     "fastapi>=0.115",
     "mangum>=0.19",
     "pydantic>=2.9",

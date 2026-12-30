@@ -15,13 +15,14 @@ import type { AgendaState } from "../hooks/useAgenda";
 import type { AgentChat } from "../hooks/useAgentChat";
 import type { RoutinesState } from "../hooks/useRoutines";
 import type { MemberIndex } from "../lib/agenda";
+import type { MealsState } from "../meals/useMeals";
 import type { ImportConfig, Member } from "../types";
 import type { ImportItem } from "./importJobs";
 
 export type Surface = "phone" | "kiosk";
 
 /** The phone's destinations. `ask` is home. */
-export type PhoneTab = "ask" | "agenda" | "routines";
+export type PhoneTab = "ask" | "agenda" | "routines" | "tasks";
 
 /** Everything `App` hands the phone shell. `App` keeps the hooks so a surface flip loses nothing. */
 export interface PhoneAppProps {
@@ -38,6 +39,8 @@ export interface PhoneAppProps {
   members: MemberIndex;
   chat: AgentChat;
   routines: RoutinesState;
+  /** Holds nothing, and asks for nothing, where `mealsPolicy.ts` says no. */
+  dinners: MealsState;
   onCompleteRoutine: (routineId: string) => void;
 }
 

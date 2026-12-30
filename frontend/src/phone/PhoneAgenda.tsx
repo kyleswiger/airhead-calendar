@@ -4,6 +4,8 @@ import { DayView } from "../components/DayView";
 import type { AgendaState } from "../hooks/useAgenda";
 import { daySpan, type MemberIndex } from "../lib/agenda";
 import { addDays, formatMonthDay, formatWeekdayLong, formatWeekdayShort } from "../lib/format";
+import type { MealsState } from "../meals/useMeals";
+import { MealLine } from "./MealLine";
 
 const DAYS = 7;
 
@@ -12,6 +14,9 @@ interface PhoneAgendaProps {
   members: MemberIndex;
   today: string;
   onCompleteRoutine: (routineId: string) => void;
+  dinners: MealsState;
+  /** Opens the dinner sheet for a day. Absent when this person may only read the plan. */
+  onEditDinner?: (date: string) => void;
 }
 
 function heading(date: string, today: string): string {
@@ -29,7 +34,7 @@ function heading(date: string, today: string): string {
  * count that expands on tap, routine due rows tap-to-complete. Only the CSS
  * re-flows them (`.phone .ph-agenda .row` in phone.css).
  */
-export function PhoneAgenda({ agenda, members, today, onCompleteRoutine }: PhoneAgendaProps) {
+export function PhoneAgenda({ agenda, members, today, onCompleteRoutine, dinners, onEditDinner }: PhoneAgendaProps) {
   const { data, status, error, stale, reload } = agenda;
   const days = useMemo(() => (data === null ? [] : daySpan(data, today, DAYS)), [data, today]);
 
@@ -70,6 +75,13 @@ export function PhoneAgenda({ agenda, members, today, onCompleteRoutine }: Phone
           members={members}
           heading={heading(day.date, today)}
           onCompleteRoutine={onCompleteRoutine}
+          dinner={
+            <MealLine
+              date={day.date}
+              dinners={dinners}
+              {...(onEditDinner !== undefined ? { onEdit: onEditDinner } : {})}
+            />
+          }
         />
       ))}
     </div>

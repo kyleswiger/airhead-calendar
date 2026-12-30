@@ -26,7 +26,10 @@ from fastapi import status as http_status
 from airhead.agenda import build_agenda
 from airhead.api import feedback as feedback_api
 from airhead.api import imports as imports_api
+from airhead.api import meals as meals_api
+from airhead.api import reminders as reminders_api
 from airhead.api import routines as routines_api
+from airhead.api import tasks as tasks_api
 from airhead.api.agent import router as agent_router
 from airhead.api.authz import (
     ensure_may_delete,
@@ -262,6 +265,9 @@ app.include_router(agent_router)
 app.include_router(routines_api.router)
 app.include_router(feedback_api.router)
 app.include_router(imports_api.router)
+app.include_router(tasks_api.router)
+app.include_router(meals_api.router)
+app.include_router(reminders_api.router)
 
 
 FAMILY_PREFIX = "/family"

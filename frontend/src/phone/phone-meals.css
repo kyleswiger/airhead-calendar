@@ -1,0 +1,237 @@
+/*
+ * Dinner: the line under each day's heading in the agenda, and the sheet that
+ * plans it. Every selector starts with `.phone`.
+ */
+
+.phone .ph-dinner {
+  display: block;
+  width: 100%;
+  padding: 1rem 0.4rem 0.2rem 1rem;
+  font-size: var(--ph-fs-sm);
+  text-align: left;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.phone .ph-dinner--edit {
+  min-height: var(--ph-tap);
+  padding: 0.6rem 0.4rem 0.6rem 1rem;
+}
+
+/* The mark of something to tap; without it the line is only for reading. */
+.phone .ph-dinner--edit span {
+  text-decoration: underline;
+  text-decoration-color: var(--muted);
+  text-underline-offset: 0.3em;
+}
+
+.phone .ph-dinner--none {
+  color: var(--muted);
+}
+
+/* ----------------------------------------------------------------- sheet -- */
+
+/* `.phone` is sized to the visual viewport, so `inset: 0` already means "above the keyboard". */
+.phone .ph-meal {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: var(--bg);
+  outline: none;
+}
+
+.phone .ph-meal__form {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top, 0px) var(--ph-edge-r) env(safe-area-inset-bottom, 0px) var(--ph-edge-l);
+}
+
+.phone .ph-meal__bar {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem;
+  padding: 0.4rem var(--ph-pad);
+  min-height: calc(var(--ph-tap) + 0.8rem);
+  border-bottom: 1px solid var(--line);
+}
+
+.phone .ph-btn.ph-meal__cancel {
+  justify-self: start;
+  padding: 0 1.4rem;
+}
+
+.phone .ph-meal__title {
+  font-size: var(--ph-fs-lg);
+  font-weight: 600;
+}
+
+.phone .ph-meal__save {
+  justify-self: end;
+  min-width: 6.4rem;
+  min-height: var(--ph-tap);
+  padding: 0 1.4rem;
+  border-radius: 1rem;
+  font-size: var(--ph-fs);
+  font-weight: 600;
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.phone .ph-meal__save:disabled {
+  background: var(--surface-hi);
+  color: var(--muted);
+  cursor: default;
+}
+
+.phone .ph-meal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  padding: 1.2rem var(--ph-pad) 2.4rem;
+}
+
+/* The fields keep their size; the body scrolls. */
+.phone .ph-meal__body > * {
+  flex: none;
+}
+
+.phone .ph-meal__status {
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+/* Out of the layout while it has nothing to say, but still in the a11y tree. */
+.phone .ph-meal__status:empty {
+  height: 0;
+  margin-bottom: -0.8rem;
+}
+
+.phone .ph-meal__status--failed {
+  padding: 0.8rem 1.2rem;
+  border-left: 4px solid var(--danger);
+  border-radius: 0.6rem;
+  background: var(--surface-hi);
+  color: var(--fg);
+}
+
+.phone .ph-meal__day {
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+.phone .ph-meal__label {
+  display: block;
+  font-size: var(--ph-fs-sm);
+  font-weight: 600;
+}
+
+/* max(16px, ...): iOS zooms the whole page when a focused field is under 16px. */
+.phone .ph-meal__field {
+  width: 100%;
+  min-height: var(--ph-tap);
+  font: inherit;
+  font-size: max(16px, var(--ph-fs));
+  line-height: 1.4;
+  padding: 1rem 1.4rem;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--ph-radius);
+}
+
+.phone .ph-meal__field:read-only {
+  opacity: 0.6;
+}
+
+.phone .ph-meal__field[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.phone .ph-meal__note {
+  min-height: 7.2rem;
+  resize: none;
+}
+
+.phone .ph-meal__kinds,
+.phone .ph-meal__counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+  align-items: start;
+}
+
+.phone .ph-meal__kinds {
+  margin: 0.4rem 0;
+}
+
+.phone .ph-meal__kind {
+  position: relative;
+  display: block;
+}
+
+/* The radio covers its label, so the whole box is the target. */
+.phone .ph-meal__kind input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.phone .ph-meal__kind span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ph-tap);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  font-size: var(--ph-fs);
+  color: var(--muted);
+}
+
+.phone .ph-meal__kind input:checked + span {
+  border: 2px solid var(--fg);
+  background: var(--surface-hi);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.phone .ph-meal__kind input:focus-visible + span {
+  outline: 3px solid var(--fg);
+  outline-offset: 3px;
+}
+
+.phone .ph-meal__count {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.phone .ph-meal__hint,
+.phone .ph-meal__left {
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+.phone .ph-meal__hint--bad {
+  color: var(--danger);
+}
+
+.phone .ph-meal__left:empty {
+  height: 0;
+  margin-bottom: -0.8rem;
+}
+
+.phone .ph-btn.ph-meal__remove {
+  align-self: flex-start;
+  margin-top: 0.8rem;
+  color: var(--danger);
+}

@@ -24,11 +24,18 @@ echo "==> building frontend"
 
 echo "==> syncing to s3://${BUCKET}"
 # Hashed assets are immutable and cache hard. index.html must not, or the
-# kitchen display keeps serving a stale bundle after every deploy.
+# kitchen display keeps serving a stale bundle after every deploy. Neither may
+# sw.js (push reminders): its name is fixed, so a cached copy would never be replaced.
 aws s3 sync frontend/dist "s3://${BUCKET}" \
   --delete \
   --exclude "index.html" \
+  --exclude "sw.js" \
   --cache-control "public,max-age=31536000,immutable"
+
+if [[ -f frontend/dist/sw.js ]]; then
+  aws s3 cp frontend/dist/sw.js "s3://${BUCKET}/sw.js" \
+    --cache-control "no-cache,must-revalidate"
+fi
 
 aws s3 cp frontend/dist/index.html "s3://${BUCKET}/index.html" \
   --cache-control "no-cache,must-revalidate"
@@ -36,7 +43,7 @@ aws s3 cp frontend/dist/index.html "s3://${BUCKET}/index.html" \
 echo "==> invalidating CloudFront ${DIST_ID}"
 aws cloudfront create-invalidation \
   --distribution-id "${DIST_ID}" \
-  --paths "/index.html" "/" \
+  --paths "/index.html" "/" "/sw.js" \
   --query 'Invalidation.Id' --output text
 
 echo "==> done: ${SITE_URL}"

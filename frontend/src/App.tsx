@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { usingFixture, type Realm } from "./api";
 import { ChatPanel } from "./components/ChatPanel";
 import { DayView } from "./components/DayView";
+import { DinnerLine } from "./components/DinnerLine";
 import { DisplayHeader } from "./components/DisplayHeader";
 import { NavBar, type ViewMode } from "./components/NavBar";
 import { RoutinesPanel } from "./components/RoutinesPanel";
@@ -16,6 +17,8 @@ import { useRoutines } from "./hooks/useRoutines";
 import { daySpan, findDay, indexMembers } from "./lib/agenda";
 import { addDays, daysBetween, formatMonthDay, todayIsoDate } from "./lib/format";
 import { useSurface } from "./lib/surface";
+import { useMeals } from "./meals/useMeals";
+import { mealsAllowed } from "./phone/mealsPolicy";
 import { PhoneApp } from "./phone/PhoneApp";
 
 const WEEK_DAYS = 7;
@@ -60,10 +63,18 @@ export function App({ realm, actorId, onActorChange, onExit }: AppProps) {
 
   const members = useMemo(() => indexMembers(data?.members ?? []), [data]);
 
+  // Dinners are not part of the agenda payload; they load beside it, quietly.
+  const dinners = useMeals(mealsAllowed(realm, usingFixture), windowStart, windowEnd);
+  const reloadDinners = dinners.reload;
+  const reloadAll = useCallback(() => {
+    reload();
+    reloadDinners();
+  }, [reload, reloadDinners]);
+
   // The agent's writes land in DynamoDB, not in this component's state, so the
   // only honest way to show them is to ask the API again. The chat lives up
   // here rather than inside the panel so a turn survives the panel closing.
-  const chat = useAgentChat({ tz: data?.range.tz ?? "", onWrite: reload });
+  const chat = useAgentChat({ tz: data?.range.tz ?? "", onWrite: reloadAll });
 
   // A completion moves the due event, so the agenda is re-fetched alongside
   // the routine list (the hook reloads its own list; `onWrite` is the agenda).
@@ -122,6 +133,7 @@ export function App({ realm, actorId, onActorChange, onExit }: AppProps) {
         members={members}
         chat={chat}
         routines={routines}
+        dinners={dinners}
         onCompleteRoutine={completeFromAgenda}
       />
     );
@@ -163,12 +175,13 @@ export function App({ realm, actorId, onActorChange, onExit }: AppProps) {
             </button>
           </div>
         ) : view === "week" ? (
-          <WeekView days={weekDays} members={members} today={today} />
+          <WeekView days={weekDays} members={members} today={today} meals={dinners.meals} />
         ) : (
           <DayView
             day={findDay(data, selected) ?? { date: selected, rows: [] }}
             members={members}
             onCompleteRoutine={completeFromAgenda}
+            dinner={<DinnerLine date={selected} meals={dinners.meals} />}
           />
         )}
       </div>

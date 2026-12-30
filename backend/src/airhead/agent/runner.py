@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import Any
 
 from airhead.agent.prompt import build_system, typed_text, user_turn
+from airhead.agent.task_tools import TOOL_NAMES as TASK_TOOL_NAMES
 from airhead.agent.tools import (
     Confirmation,
     PendingConfirmation,
@@ -78,6 +79,8 @@ class TurnResult:
     pending: PendingConfirmation | None
     history: list[dict]
     usage: Usage
+    # A task tool was called: for the speaker's eyes only (docs/TASKS-CONTRACT.md).
+    personal: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +99,10 @@ class AgentDeps:
     feedback: FeedbackChannel | None = None
     # None on the public demo and until imports are set up; same consequence as above.
     imports: ImportStarter | None = None
+    # None on the public demo: no task tools, no prompt section (docs/TASKS-CONTRACT.md).
+    tasks: Any | None = None
+    # None on the public demo: no meal tools, no prompt section (docs/MEALS-CONTRACT.md).
+    meals: Any | None = None
 
 
 def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
@@ -114,6 +121,8 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
         confirm=request.confirm,
         feedback=deps.feedback,
         imports=deps.imports,
+        tasks=deps.tasks,
+        meals=deps.meals,
         typed=(
             *(typed_text(message) for message in past),
             # A confirm turn's message is filler the display wrote, not typed text.
@@ -152,6 +161,8 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
             feedback=deps.feedback is not None,
             maintainer_id=deps.feedback.owner_member_id if deps.feedback else None,
             imports=deps.imports is not None,
+            tasks=deps.tasks is not None,
+            meals=deps.meals is not None,
         ),
         tools=build_tools(ctx),
         messages=messages,
@@ -177,6 +188,10 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
         history.append({"role": "assistant", "content": to_wire_content(message.content)})
         if getattr(message, "stop_reason", None) == "refusal":
             break
+        # The tools flag the context themselves, but a call the SDK rejects for its
+        # arguments never reaches one, and it still quotes what the person asked for.
+        if any(_is_task_call(block) for block in message.content):
+            ctx.personal = True
         response = runner.generate_tool_call_response()
         if response is not None:
             # Already a `BetaMessageParam` of plain dicts today, since every tool
@@ -189,6 +204,7 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
         pending=ctx.pending,
         history=history,
         usage=Usage(*totals),
+        personal=ctx.personal,
     )
     # Event titles are household PII (PRD §13) — ids and tool names only.
     log.info(
@@ -204,6 +220,17 @@ def run_turn(request: TurnRequest, *, deps: AgentDeps) -> TurnResult:
         },
     )
     return result
+
+
+def _is_task_call(block: Any) -> bool:
+    # SDK objects today; a plain dict is read too, so a change of shape cannot quietly
+    # stop a turn from being marked personal.
+    if isinstance(block, dict):
+        return block.get("type") == "tool_use" and block.get("name") in TASK_TOOL_NAMES
+    return (
+        getattr(block, "type", None) == "tool_use"
+        and getattr(block, "name", None) in TASK_TOOL_NAMES
+    )
 
 
 def _tool_runner(client: Any, **kwargs: Any) -> Any:

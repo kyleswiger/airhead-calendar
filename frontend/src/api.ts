@@ -231,11 +231,11 @@ async function send(
   return unwrap(res);
 }
 
-async function request(path: string, signal?: AbortSignal): Promise<unknown> {
+export async function request(path: string, signal?: AbortSignal): Promise<unknown> {
   return send("GET", path, undefined, signal);
 }
 
-async function sendJson(
+export async function sendJson(
   method: "POST" | "PATCH",
   path: string,
   payload: unknown,
@@ -244,11 +244,11 @@ async function sendJson(
   return send(method, path, payload, signal);
 }
 
-async function postJson(path: string, payload: unknown, signal?: AbortSignal): Promise<unknown> {
+export async function postJson(path: string, payload: unknown, signal?: AbortSignal): Promise<unknown> {
   return sendJson("POST", path, payload, signal);
 }
 
-async function deleteRequest(path: string, signal?: AbortSignal): Promise<void> {
+export async function deleteRequest(path: string, signal?: AbortSignal): Promise<void> {
   await send("DELETE", path, undefined, signal);
 }
 

@@ -9,17 +9,23 @@ import { FeedbackSheet } from "./FeedbackSheet";
 import { findImport, forgetImports, settle, useImports } from "./importJobs";
 import { importAllowed, importOffered } from "./importPolicy";
 import { ImportReview } from "./ImportReview";
+import { MealSheet } from "./MealSheet";
 import { PhoneAgenda } from "./PhoneAgenda";
 import { PhoneChat } from "./PhoneChat";
 import { PhoneHeader } from "./PhoneHeader";
 import { PhoneTabs } from "./PhoneTabs";
+import { RemindersCard } from "./RemindersCard";
+import { SettingsSheet } from "./SettingsSheet";
+import { TasksPanel } from "./TasksPanel";
+import { tasksAllowed } from "./tasksPolicy";
 import { TodayGlance } from "./TodayGlance";
 import { useKeyboardViewport } from "./useKeyboardViewport";
+import { useTasks } from "./useTasks";
 import { voiceAllowed } from "./voicePolicy";
 import "./phone.css";
 
 function isTab(value: string | null): value is PhoneTab {
-  return value === "ask" || value === "agenda" || value === "routines";
+  return value === "ask" || value === "agenda" || value === "routines" || value === "tasks";
 }
 
 /** `?tab=` picks the first tab, so a home-screen shortcut can open straight into one. */
@@ -49,11 +55,11 @@ function rememberTab(tab: PhoneTab): void {
 
 /**
  * The phone shell: the agent is the product here. It opens on Ask, with today
- * at a glance above the composer; Agenda and Routines are one tap away.
+ * at a glance above the composer; Agenda, Routines and Lists are one tap away.
  *
  * Ask and Agenda stay mounted while hidden, so a half-typed message, the
  * conversation's scroll position and an expanded busy band all survive a tab
- * switch. Routines mounts on demand: it re-fetches on open, like the kiosk's.
+ * switch. Routines and Lists mount on demand and re-fetch on open.
  */
 export function PhoneApp({
   realm,
@@ -66,6 +72,7 @@ export function PhoneApp({
   members,
   chat,
   routines,
+  dinners,
   onCompleteRoutine,
 }: PhoneAppProps) {
   // The root font scale is what makes reused kiosk components phone-sized; it
@@ -77,7 +84,11 @@ export function PhoneApp({
     };
   }, []);
 
-  const [tab, setTabState] = useState<PhoneTab>(initialTab);
+  const [openTab, setTabState] = useState<PhoneTab>(initialTab);
+  // `?tab=tasks` where there are no lists (the public demo) opens on Ask.
+  const listsAllowed = tasksAllowed(realm, usingFixture);
+  const tab = openTab === "tasks" && !listsAllowed ? "ask" : openTab;
+  const tasks = useTasks(actorId, tab === "tasks", today, chat.busy);
   const setTab = useCallback((next: PhoneTab) => {
     setTabState(next);
     rememberTab(next);
@@ -107,6 +118,23 @@ export function PhoneApp({
     feedbackButton.current?.focus();
   }, [feedbackOpen, keyboardOpen]);
 
+  // So do the settings, on the same terms.
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const returnToSettings = useRef(false);
+  const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const closeSettings = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    returnToSettings.current = true;
+    setSettingsOpen(false);
+  }, []);
+  useEffect(() => {
+    if (settingsOpen || keyboardOpen || !returnToSettings.current) return;
+    returnToSettings.current = false;
+    if (document.activeElement !== document.body) return;
+    settingsButton.current?.focus();
+  }, [settingsOpen, keyboardOpen]);
+
   // The import review covers everything too, on the same terms.
   const allowed = importAllowed(realm, usingFixture);
   const { config, items } = useImports(allowed, agenda.reload);
@@ -126,7 +154,23 @@ export function PhoneApp({
     shellRef.current?.querySelector<HTMLElement>(`[data-import="${CSS.escape(reviewed.current)}"]`)?.focus();
     reviewed.current = null;
   }, [reviewKey]);
-  const covered = feedbackOpen || review !== undefined;
+
+  // So does the dinner sheet. Everybody sees the plan; adults change it, and
+  // the server holds that line too.
+  const [dinnerDate, setDinnerDate] = useState<string | null>(null);
+  const dinnerEdited = useRef<string | null>(null);
+  const openDinner = useCallback((date: string) => {
+    dinnerEdited.current = date;
+    setDinnerDate(date);
+  }, []);
+  const closeDinner = useCallback(() => setDinnerDate(null), []);
+  const mayPlanDinner = members.get(actorId)?.role === "adult";
+  useEffect(() => {
+    if (dinnerDate !== null || dinnerEdited.current === null) return;
+    shellRef.current?.querySelector<HTMLElement>(`[data-dinner="${CSS.escape(dinnerEdited.current)}"]`)?.focus();
+    dinnerEdited.current = null;
+  }, [dinnerDate]);
+  const covered = feedbackOpen || settingsOpen || review !== undefined || dinnerDate !== null;
 
   const exit = useCallback(() => {
     forgetFeedbackNotes();
@@ -150,6 +194,8 @@ export function PhoneApp({
           {...(feedbackAllowed(realm, usingFixture)
             ? { onFeedback: openFeedback, feedbackRef: feedbackButton }
             : {})}
+          onSettings={openSettings}
+          settingsRef={settingsButton}
         />
 
         <main className="ph-main">
@@ -175,25 +221,46 @@ export function PhoneApp({
           </div>
 
           <div className="ph-panel ph-panel--agenda" hidden={tab !== "agenda"}>
-            <PhoneAgenda agenda={agenda} members={members} today={today} onCompleteRoutine={onCompleteRoutine} />
+            <PhoneAgenda
+              agenda={agenda}
+              members={members}
+              today={today}
+              onCompleteRoutine={onCompleteRoutine}
+              dinners={dinners}
+              {...(mayPlanDinner ? { onEditDinner: openDinner } : {})}
+            />
           </div>
 
           {tab === "routines" ? (
             <div className="ph-panel ph-panel--routines">
-              <RoutinesPanel routines={routines} members={members} today={today} onClose={toAsk} />
+              <RoutinesPanel
+                routines={routines}
+                members={members}
+                today={today}
+                onClose={toAsk}
+                lead={<RemindersCard realm={realm} actorId={actorId} actor={members.get(actorId)} />}
+              />
+            </div>
+          ) : null}
+
+          {tab === "tasks" ? (
+            <div className="ph-panel ph-panel--tasks">
+              <TasksPanel tasks={tasks} actorId={actorId} members={members} />
             </div>
           ) : null}
         </main>
 
-        <PhoneTabs tab={tab} onSelect={setTab} askPending={chat.pending !== null} askBusy={chat.busy} />
+        <PhoneTabs tab={tab} tasks={listsAllowed} onSelect={setTab} askPending={chat.pending !== null} askBusy={chat.busy} />
       </div>
 
       {feedbackOpen ? (
         <FeedbackSheet actor={members.get(actorId)} actorId={actorId} onClose={closeFeedback} />
       ) : null}
+      {settingsOpen ? <SettingsSheet onClose={closeSettings} /> : null}
       {review !== undefined ? (
         <ImportReview key={review.key} item={review} members={members} actorId={actorId} onClose={closeReview} />
       ) : null}
+      {dinnerDate !== null ? <MealSheet date={dinnerDate} dinners={dinners} onClose={closeDinner} /> : null}
     </div>
   );
 }

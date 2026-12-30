@@ -102,6 +102,9 @@ class Settings:
     import_model: str = "us.anthropic.claude-sonnet-4-6"
     import_effort: str = "medium"
     import_max_tokens: int = 32000
+    # Routine reminders (docs/REMINDERS-CONTRACT.md): off until both of these exist.
+    vapid_public_key: str | None = None
+    reminders_function: str | None = None
 
 
 @lru_cache(maxsize=1)
@@ -132,7 +135,22 @@ def get_settings() -> Settings:
         import_model=os.environ.get("AIRHEAD_IMPORT_MODEL") or agent_model,
         import_effort=os.environ.get("AIRHEAD_IMPORT_EFFORT") or "medium",
         import_max_tokens=_env_int("AIRHEAD_IMPORT_MAX_TOKENS", 32000),
+        vapid_public_key=os.environ.get("AIRHEAD_VAPID_PUBLIC_KEY") or None,
+        reminders_function=os.environ.get("AIRHEAD_REMINDERS_FUNCTION") or None,
     )
+
+
+@lru_cache(maxsize=1)
+def sqlite_conn() -> Any:
+    """The one SQLite connection of this process (the `sqlite` backend only).
+
+    Shared so a repository that lives in its own module (tasks, meals, reminders) sees
+    the same database as the ones built in `_repos`; with `:memory:` a second connection
+    would be a second, empty database.
+    """
+    from airhead.repo.sqlite import connect
+
+    return connect(get_settings().sqlite_path)
 
 
 @lru_cache(maxsize=1)
@@ -148,11 +166,10 @@ def _repos() -> tuple[
             SqliteMemberRepo,
             SqliteRoutineRepo,
             SqliteSourceRepo,
-            connect,
         )
         from airhead.repo.turns import SqliteTurnRepo
 
-        conn = connect(settings.sqlite_path)
+        conn = sqlite_conn()
         return (
             SqliteEventRepo(conn),
             SqliteMemberRepo(conn),
@@ -444,6 +461,30 @@ def get_runner() -> Any:
     return runner
 
 
+def get_agent_tasks(request: Request) -> Any | None:
+    """The task service for this agent turn, or None on the public demo.
+
+    Delegates to `airhead.api.tasks.agent_tasks(request)` when that module defines it
+    (docs/TASKS-CONTRACT.md). Looked up at call time so this module never imports a
+    feature's routes.
+    """
+    from airhead.api import tasks as tasks_api
+
+    factory = getattr(tasks_api, "agent_tasks", None)
+    return factory(request) if factory is not None else None
+
+
+def get_agent_meals(request: Request) -> Any | None:
+    """The meal service for this agent turn, or None on the public demo.
+
+    Delegates to `airhead.api.meals.agent_meals(request)` (docs/MEALS-CONTRACT.md).
+    """
+    from airhead.api import meals as meals_api
+
+    factory = getattr(meals_api, "agent_meals", None)
+    return factory(request) if factory is not None else None
+
+
 def get_agent_deps(
     runner: Annotated[Any, Depends(get_runner)],
     events: Annotated[EventRepo, Depends(get_event_repo)],
@@ -451,6 +492,8 @@ def get_agent_deps(
     routines: Annotated[RoutineRepo, Depends(get_routine_repo)],
     feedback: Annotated[FeedbackChannel | None, Depends(get_feedback_channel)],
     imports: Annotated[ImportStarter | None, Depends(get_import_starter)],
+    tasks: Annotated[Any | None, Depends(get_agent_tasks)],
+    meals: Annotated[Any | None, Depends(get_agent_meals)],
 ) -> Any:
     settings = get_settings()
     return runner.AgentDeps(
@@ -463,6 +506,8 @@ def get_agent_deps(
         max_tokens=settings.agent_max_tokens,
         feedback=feedback,
         imports=imports,
+        tasks=tasks,
+        meals=meals,
     )
 
 

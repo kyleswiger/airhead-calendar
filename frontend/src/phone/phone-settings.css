@@ -1,0 +1,132 @@
+/*
+ * The settings sheet, and the header button that opens it. Like the feedback
+ * form it covers the whole shell. Every selector starts with `.phone`.
+ */
+
+/* Twin of .ph-head__feedback, which sits before it wherever feedback is offered. */
+.phone .ph-head__settings {
+  flex: none;
+  min-width: 4.4rem;
+  min-height: 4.4rem;
+  margin-left: auto;
+  padding: 0 1.2rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.phone .ph-head__feedback + .ph-head__settings {
+  margin-left: 0;
+}
+
+.phone .ph-set {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top, 0px) var(--ph-edge-r) env(safe-area-inset-bottom, 0px) var(--ph-edge-l);
+  background: var(--bg);
+  outline: none;
+}
+
+.phone .ph-set__bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.4rem var(--ph-pad);
+  min-height: calc(var(--ph-tap) + 0.8rem);
+  border-bottom: 1px solid var(--line);
+}
+
+.phone .ph-set__title {
+  font-size: var(--ph-fs-lg);
+  font-weight: 600;
+}
+
+.phone .ph-set__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 2.4rem;
+  padding: 1.6rem var(--ph-pad);
+}
+
+.phone .ph-set__section {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.phone .ph-set__heading {
+  font-size: var(--ph-fs);
+  font-weight: 600;
+}
+
+.phone .ph-set__about {
+  font-size: var(--ph-fs-sm);
+  color: var(--muted);
+}
+
+.phone .ph-set__themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.6rem, 1fr));
+  gap: 0.8rem;
+}
+
+/* The border is always there, so marking the current one moves nothing. */
+.phone .ph-set__theme {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.6rem;
+  border: 2px solid transparent;
+  border-radius: var(--ph-radius);
+  font-size: var(--ph-fs-sm);
+}
+
+.phone .ph-set__theme[aria-pressed="true"] {
+  border-color: var(--fg);
+  font-weight: 600;
+}
+
+/* Not by the border alone. The second form keeps the tick out of the button's name. */
+.phone .ph-set__theme[aria-pressed="true"] .ph-set__label::before {
+  content: "\2713\00a0";
+  content: "\2713\00a0" / "";
+}
+
+.phone .ph-set__swatch {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 6.4rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background: var(--bg);
+  text-align: left;
+}
+
+.phone .ph-set__sample {
+  font-size: var(--ph-fs-lg);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--fg);
+}
+
+.phone .ph-set__sample-line {
+  height: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--surface-hi);
+}

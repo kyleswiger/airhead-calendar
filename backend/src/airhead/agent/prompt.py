@@ -187,6 +187,8 @@ def build_system(
     feedback: bool = False,
     maintainer_id: str | None = None,
     imports: bool = False,
+    tasks: bool = False,
+    meals: bool = False,
 ) -> list[dict[str, Any]]:
     """The cacheable system blocks: prompt + roster, breakpoint on the last one.
 
@@ -199,6 +201,16 @@ def build_system(
         extra.append({"type": "text", "text": feedback_text(members, maintainer_id)})
     if imports:
         extra.append({"type": "text", "text": IMPORT_PROMPT})
+    # `tasks` and `meals` must match whether those tools are in the tool list, like the
+    # two above. Imported here: both modules import `airhead.agent.tools`.
+    if tasks:
+        from airhead.agent import task_tools
+
+        extra.append({"type": "text", "text": task_tools.PROMPT})
+    if meals:
+        from airhead.agent import meal_tools
+
+        extra.append({"type": "text", "text": meal_tools.PROMPT})
     return [
         {
             "type": "text",
