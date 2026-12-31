@@ -30,6 +30,7 @@ Ready to build: no open decisions, no infra.
 | Item | Issue | Size | Why now |
 |---|---|---|---|
 | M3 spike: Google Calendar through a service account, no Workspace | [#49](https://github.com/kyleswiger/airhead-calendar/issues/49) | S | Owner, 2026-12-25: avoid a Workspace seat. About 20 minutes of the owner's clicks decides how M3 is built. |
+| Find why a member's timed event is missing from Today, and fix it | [#67](https://github.com/kyleswiger/airhead-calendar/issues/67) | S | A bug report: the event exists for the agent but not on screen. Cause unknown; first step is comparing the stored event with the agenda reply. |
 
 ## Next
 
@@ -183,6 +184,7 @@ One row per note, newest first. Read the notes themselves with
 
 | Date | Via | Summary | Outcome |
 |---|---|---|---|
+| 2026-12-30 | agent, desktop | A member's own timed event is missing from Today, which shows only another member's items; reload does not help and the agent confirms the event exists | #67 (Now) |
 | 2026-12-30 | phone form, phone | Would like to switch between a week and a month overview; the phone has neither a switch nor a month view | #65 (Next) |
 | 2026-12-29 | agent, phone | Would like day-by-day meal planning that tells fresh cooking days from leftover days, with recipe suggestions sized for few leftovers | #61 (shipped) |
 | 2026-12-29 | agent, phone | Would like a private task list for each person, such as morning and bedtime tasks, not shown on the shared calendar | #60 (shipped) |
