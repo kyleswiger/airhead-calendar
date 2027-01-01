@@ -30,6 +30,8 @@ Ready to build: no open decisions, no infra.
 | Item | Issue | Size | Why now |
 |---|---|---|---|
 | M3 spike: Google Calendar through a service account, no Workspace | [#49](https://github.com/kyleswiger/airhead-calendar/issues/49) | S | Owner, 2026-12-25: avoid a Workspace seat. About 20 minutes of the owner's clicks decides how M3 is built. |
+| Find why a member's timed event is missing from Today, and fix it | [#67](https://github.com/kyleswiger/airhead-calendar/issues/67) | S | A bug report: the event exists for the agent but not on screen. Cause unknown; first step is comparing the stored event with the agenda reply. |
+| Show bold and italic in chat replies instead of raw markdown symbols | [#68](https://github.com/kyleswiger/airhead-calendar/issues/68) | S | A bug report from the desktop. Both chat shells print the reply as plain text; no markdown handling exists. |
 
 ## Next
 
@@ -39,6 +41,7 @@ Wanted, but each needs a contract or a measurement first.
 |---|---|---|---|
 | Tap an event to edit or delete it, on the phone and the kitchen screen | [#46](https://github.com/kyleswiger/airhead-calendar/issues/46) | L | A contract note first (`docs/EVENT-EDIT-CONTRACT.md`). Decided 2026-12-25: both shells, "this event" and "all events" for repeating events, every field in the sheet with a "More" section. Whole-series edits already have API routes; single-occurrence edits need API and agent-tool work. |
 | Agent turn latency: first turn about 14 s against a target under 8 s | [#9](https://github.com/kyleswiger/airhead-calendar/issues/9) | M | A fresh measurement after the `agent_effort = low` default (#23). If still over target: streaming or an async turn. |
+| A week / month switch on the phone, with a month view | [#65](https://github.com/kyleswiger/airhead-calendar/issues/65) | M | Two owner decisions: month on the kitchen screen too, and what "week" means on a phone. |
 
 ## Later
 
@@ -79,6 +82,7 @@ Nothing below can move without the owner.
    iPhone and an iPad, turn reminders on, send a test, and see whether the paired watch mirrors it.
 5. [#56](https://github.com/kyleswiger/airhead-calendar/issues/56), shipped: is a light theme wanted on the kitchen screen? It stays dark until someone
    looks at one on the wall (`?theme=light` in its address tries it).
+6. [#65](https://github.com/kyleswiger/airhead-calendar/issues/65): month view on the kitchen screen too, or phone only? And should the phone's "week" stay a list?
 
 Decided 2026-12-30, all as the groomer suggested: five themes, picked on the phone only, the
 kitchen screen stays dark (#56); a watch mirrors the phone, school days are a household
@@ -181,6 +185,9 @@ One row per note, newest first. Read the notes themselves with
 
 | Date | Via | Summary | Outcome |
 |---|---|---|---|
+| 2026-12-30 | agent, desktop | Bold text in the assistant's replies shows as raw markdown symbols instead of formatted text | #68 (Now) |
+| 2026-12-30 | agent, desktop | A member's own timed event is missing from Today, which shows only another member's items; reload does not help and the agent confirms the event exists | #67 (Now) |
+| 2026-12-30 | phone form, phone | Would like to switch between a week and a month overview; the phone has neither a switch nor a month view | #65 (Next) |
 | 2026-12-29 | agent, phone | Would like day-by-day meal planning that tells fresh cooking days from leftover days, with recipe suggestions sized for few leftovers | #61 (shipped) |
 | 2026-12-29 | agent, phone | Would like a private task list for each person, such as morning and bedtime tasks, not shown on the shared calendar | #60 (shipped) |
 | 2026-12-29 | agent, phone | Would like routine reminders pushed to a tablet and a smartwatch, timed differently for school days and weekends | #59 (shipped) |
