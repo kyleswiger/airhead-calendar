@@ -198,6 +198,20 @@ for (const { keyboard, ...size } of [
 
 /* --------------------------------------------------------- agent turn -- */
 
+test("bold and italic in a reply render as elements; tags and your own text stay text", async ({ page, agent }) => {
+  agent.reply({ reply: "**Soccer** is at *4*.\n<b>not bold</b> and 2 * 3 * 4" });
+  await open(page);
+  await ask(page, "is **this** bold?");
+
+  const reply = page.locator(".ph-bubble--agent .ph-bubble__text");
+  await expect(reply.locator("strong")).toHaveText("Soccer");
+  await expect(reply.locator("em")).toHaveText("4");
+  await expect(reply.locator("b")).toHaveCount(0);
+  await expect(reply).toHaveText("Soccer is at 4.\n<b>not bold</b> and 2 * 3 * 4");
+  await expect(page.locator(".ph-bubble--you .ph-bubble__text")).toHaveText("is **this** bold?");
+  await expect(page.locator(".ph-bubble--you strong")).toHaveCount(0);
+});
+
 test("a stubbed turn posts message/now/tz and shows the reply and a change card", async ({ page, agent }) => {
   const eventId = "evt_w13";
   const event = EVENTS[eventId];

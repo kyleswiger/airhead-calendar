@@ -11,6 +11,7 @@ import { isApplied, isListChange, isMealChange } from "../lib/agent";
 import type { Member } from "../types";
 import { ConfirmGate } from "./ConfirmGate";
 import { MemberTag } from "./MemberTag";
+import { RichText } from "./RichText";
 
 interface ChatPanelProps {
   chat: AgentChat;
@@ -152,7 +153,9 @@ export function ChatPanel({ chat, actor, actorId, onClose }: ChatPanelProps) {
             entries.map((entry) =>
               entry.role === "agent" ? (
                 <div key={entry.id} className="bubble bubble--agent">
-                  <p className="bubble__text">{entry.text}</p>
+                  <p className="bubble__text">
+                    <RichText text={entry.text} />
+                  </p>
                   {entry.actions.some(isApplied) ? (
                     <p className="bubble__applied">✓ Calendar updated</p>
                   ) : null}
