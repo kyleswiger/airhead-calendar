@@ -102,8 +102,9 @@ test("a tap applies a theme at once, browser bar included, and a reload keeps it
   // The tap's click lands a moment after `tap()` returns; wait for it before reading colors.
   await expect(current(page)).toHaveAccessibleName("Light");
   await expect.poll(async () => (await look(page)).theme).toBe("light");
+  // The theme switches at once, but a computed color can still read as the old one right after.
+  await expect.poll(async () => (await look(page)).shell).not.toBe(TODAYS_LOOK.shell);
   const light = await look(page);
-  expect(light.shell).not.toBe(TODAYS_LOOK.shell);
   expect(light.scheme).toBe("light");
   await page.reload();
   await expect(page.locator(".phone")).toBeVisible();
