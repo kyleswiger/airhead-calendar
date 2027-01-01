@@ -1,3 +1,8 @@
+# Copy to <repo>/.github/workflows/claude-code-review.yml
+#
+# Reviews every pull request. Secret: CLAUDE_CODE_OAUTH_TOKEN, also in the repo's Dependabot secrets.
+# The Claude GitHub App is not needed. Agent PRs opened without FACTORY_PR_TOKEN wait for an "Approve
+# workflows" click before this starts.
 name: Claude Code Review
 
 on:
@@ -13,26 +18,43 @@ jobs:
       # plugin uses `gh pr comment` and the inline-comment MCP tool.
       pull-requests: write
       issues: write
-      id-token: write
+      # No id-token: a model runs here, and AWS preview roles may trust a pull_request OIDC token.
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          # 0, not 1: the allowlist below grants `git log`/`git blame`, and a
+          # depth-1 checkout has no history for them to read — the blame-based
+          # agent silently reviews against an empty history.
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Run Claude Code Review
         id: claude-review
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          # Dependabot PRs are bot-initiated; the action refuses them unless listed.
-          allowed_bots: 'dependabot[bot]'
+          # Explicit, or the action asks for an OIDC token to exchange for the Claude App's. So the review is
+          # posted by github-actions[bot].
+          github_token: ${{ github.token }}
           plugin_marketplaces: 'https://github.com/anthropics/claude-code.git'
           plugins: 'code-review@claude-code-plugins'
+          # The action refuses PRs by bots unless they are listed, with or without "[bot]". Dependabot PRs also
+          # need CLAUDE_CODE_OAUTH_TOKEN in the repo's Dependabot secrets. github-actions: claude-implement.yml.
+          allowed_bots: 'dependabot[bot],github-actions[bot]'
+          # Without this the SDK prints only a result summary, so a run that ends
+          # in `permission_denials_count: 38` and posts nothing gives no
+          # way to see WHICH tool was denied. Nothing secret is echoed — the
+          # OAuth token and GITHUB_TOKEN are masked by the runner.
+          show_full_output: true
           # --comment is required. Without it the plugin prints the review to the
           # runner's stdout and explicitly stops before posting anything.
-          prompt: '/code-review:code-review --comment https://github.com/${{ github.repository }}/pull/${{ github.event.pull_request.number }}'
+          # The plugin skips pull requests it takes for automated ones. Here those are the ones that need a review most.
+          prompt: >-
+            /code-review:code-review --comment https://github.com/${{ github.repository }}/pull/${{ github.event.pull_request.number }}
+            Always do the full review: a pull request opened by github-actions[bot] holds code that an agent wrote.
+            Do not skip it as automated or trivial. Skip only if this exact head commit already has your review.
           # --allowedTools REPLACES the default allowlist, so this must be a
           # superset of everything the review needs. Two groups matter:
           #   - posting: the inline-comment MCP tool + `gh pr comment`. Neither is

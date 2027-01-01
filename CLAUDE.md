@@ -51,6 +51,8 @@ terraform fmt -check -recursive && terraform init -backend=false && terraform va
 - `release.yml`: release-please (`simple`) on main → release PRs + `CHANGELOG.md`.
 - `secret-scan.yml`: gitleaks (config `.gitleaks.toml`); false positives → `gitleaks:allow` or allowlist.
 - `claude.yml` (@claude mentions) and `claude-code-review.yml` (auto review on every PR).
+- `claude-implement.yml`: the owner adds `agent:claude` to a groomed issue, an agent builds it, and a PR opens only if the
+  verify command passes on a clean runner. Shared code and docs: aws-reusable-workflows `docs/claude-implement.md`.
 - `feedback.yml` (hourly, dispatch, or the `needs-grooming` label): files issues from the feedback outbox, then a
   Claude job grooms each one and updates the rolling PR `docs/roadmap-triage`. Its brief is `.github/prompts/feedback-groom.md`.
 - Terraform is **never** run by CI. Infra changes = manual `terraform apply` in `infra/` by the owner.

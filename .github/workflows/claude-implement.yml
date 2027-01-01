@@ -1,31 +1,32 @@
-# Factory implementation station: add the `agent:claude` label to an issue
-# with acceptance criteria and Claude Code opens a PR for it. Never merges,
-# never deploys; CI and human review remain the gate.
-# Shared logic: kyleswiger/aws-reusable-workflows claude-implement.yml.
+# Copy to <repo>/.github/workflows/claude-implement.yml and replace the __TOKENS__.
+#
+# Adding the label `agent:claude` to a groomed issue builds it and opens a pull request. Nothing merges by itself.
+# How it works, what it refuses, setup: aws-reusable-workflows/docs/claude-implement.md
 name: Claude implement
-
 on:
   issues:
     types: [labeled]
 
+# The most any job of the called workflow may have; each takes less. No id-token, ever: AWS deploy roles trust it.
 permissions:
   contents: write
   pull-requests: write
   issues: write
-  id-token: write
 
 jobs:
   implement:
     if: github.event.label.name == 'agent:claude'
-    uses: kyleswiger/aws-reusable-workflows/.github/workflows/claude-implement.yml@v1
+    uses: kyleswiger/aws-reusable-workflows/.github/workflows/claude-implement.yml@v2
     with:
       issue-number: ${{ github.event.issue.number }}
-      # Mirrors ci.yml's backend and frontend jobs; the backend runs in a venv
-      # (the runner's system Python is externally managed). Terraform
-      # fmt/validate is left to CI on the PR.
-      verify: >-
-        cd backend && python3 -m venv .venv && .venv/bin/pip install -e ".[dev]" &&
-        .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/pytest -q &&
-        cd ../frontend && npm ci && npm run typecheck && npm run build
-      extra-allowed-tools: 'Bash(cd:*),Bash(python3 -m venv:*),Bash(.venv/bin/pip install:*),Bash(.venv/bin/pytest:*),Bash(.venv/bin/ruff:*)'
-    secrets: inherit
+      # Runs on a clean runner: it has to install what it needs.
+      verify: |-
+        cd backend && python3 -m venv .venv && .venv/bin/pip install -e ".[dev]" && .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/pytest -q && cd ../frontend && npm ci && npm run typecheck && npm run build
+      # So that the agent can run more than `verify` itself. May be empty.
+      extra-allowed-tools: |-
+        Bash(cd:*),Bash(python3 -m venv:*),Bash(.venv/bin/pip install:*),Bash(.venv/bin/pytest:*),Bash(.venv/bin/ruff:*)
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      # Normally not set: the pull request's checks then wait for an "Approve workflows" click. Set it only where
+      # pull_request workflows hold no secret and no AWS role, because they run the agent's code.
+      FACTORY_PR_TOKEN: ${{ secrets.FACTORY_PR_TOKEN }}
