@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { ConfirmGate } from "../components/ConfirmGate";
+import { RichText } from "../components/RichText";
 import type { ChatEntry } from "../hooks/useAgentChat";
 import { isApplied, isListChange, isMealChange, isNoteSent, startedImport } from "../lib/agent";
 import { ChangeSummary, DinnerPlanUpdated, ListsUpdated, NoteSent } from "./ChangeSummary";
@@ -359,7 +360,9 @@ export function PhoneChat({ chat, actor, actorId, members, intro, active, keyboa
     return (
       <div key={entry.id} className="ph-chat__turn">
         <div className="ph-bubble ph-bubble--agent">
-          <p className="ph-bubble__text">{entry.text}</p>
+          <p className="ph-bubble__text">
+            <RichText text={entry.text} />
+          </p>
         </div>
         {done.length > 0 ? (
           <div className="ph-change-list">

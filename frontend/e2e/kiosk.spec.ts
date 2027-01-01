@@ -181,6 +181,25 @@ test("chat: composer focused and typeable; a stubbed gate is operable", async ({
   expect(agent.requests[1]?.confirm).toEqual({ callId: "call_del_1", approved: false });
 });
 
+test("chat: bold and italic in a reply render as elements; tags and your own text stay text", async ({
+  page,
+  agent,
+}) => {
+  agent.reply({ reply: "**Soccer** is at *4*.\n<b>not bold</b> and 2 * 3 * 4" });
+  await open(page);
+  await navButton(page, "Ask the calendar").click();
+  await page.locator("#chat-input").fill("is **this** bold?");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+
+  const reply = page.locator(".bubble--agent .bubble__text");
+  await expect(reply.locator("strong")).toHaveText("Soccer");
+  await expect(reply.locator("em")).toHaveText("4");
+  await expect(reply.locator("b")).toHaveCount(0);
+  await expect(reply).toHaveText("Soccer is at 4.\n<b>not bold</b> and 2 * 3 * 4");
+  await expect(page.locator(".bubble--you .bubble__text")).toHaveText("is **this** bold?");
+  await expect(page.locator(".bubble--you strong")).toHaveCount(0);
+});
+
 /* ------------------------------------------------------ surface rule -- */
 
 /**
