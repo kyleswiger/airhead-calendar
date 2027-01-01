@@ -1,7 +1,12 @@
+# Copy to <repo>/.github/ISSUE_TEMPLATE/agent-task.yml
+#
+# The spec format that the groomer writes and claude-implement.yml builds from. A new issue starts as
+# `needs-grooming`, which the implement workflow refuses, so a spec is checked before it can be built.
+# Building starts when a person adds the `agent:claude` label.
 name: Agent task
 description: A bounded, testable unit of work for a coding agent to implement
 title: "[agent] "
-labels: ["agent-task"]
+labels: ["needs-grooming"]
 body:
   - type: textarea
     id: problem
@@ -14,7 +19,7 @@ body:
     id: acceptance
     attributes:
       label: Acceptance criteria
-      description: Checkable statements. Each one should map to a test, a type check, or a `terraform validate`.
+      description: Checkable statements. Each one must be observable, and map to a test, a type check or a command.
       value: |
         - [ ]
         - [ ]
@@ -26,23 +31,34 @@ body:
       label: Out of scope
       description: What the agent must not touch, even if it looks related.
   - type: textarea
-    id: test-plan
+    id: verification
     attributes:
       label: Verification
-      description: Exact commands that must pass before a PR is opened.
+      description: Exact commands that prove it. They must exist in the repository today.
       placeholder: pytest -q && npx tsc --noEmit
     validations:
       required: true
   - type: dropdown
-    id: stack
+    id: size
     attributes:
-      label: Stack
-      options:
-        - backend (Python / Lambda)
-        - frontend (Vite + React + TS)
-        - terraform
-        - elixir
-        - ci / workflows
-        - docs
+      label: Size
+      description: S is one obvious fix, M is one behavior in 1-2 files. L (3+ files, cross-stack or ambiguous) is not built unattended.
+      options: ["S", "M", "L"]
+    validations:
+      required: true
+  - type: dropdown
+    id: risk
+    attributes:
+      label: Risk
+      description: High is IAM, Terraform, auth, secrets, data migration or deletion, payments, or workflows. It is not built unattended.
+      options: ["low", "high"]
+    validations:
+      required: true
+  - type: textarea
+    id: owner-decisions
+    attributes:
+      label: Owner decisions
+      description: Questions only the owner can answer. An open one keeps the issue from being built.
+      value: None
     validations:
       required: true
